@@ -7,13 +7,11 @@ import { LayoutDashboard } from "lucide-react";
 
 const Dashboard = () => {
   const user = storage.getUser();
-  const [posts, setPosts] = useState(() =>
-    storage.getPosts().filter((p) => p.authorUsername === user?.username)
-  );
+  const [posts, setPosts] = useState(() => storage.getPosts());
 
   const refresh = useCallback(() => {
-    setPosts(storage.getPosts().filter((p) => p.authorUsername === user?.username));
-  }, [user?.username]);
+    setPosts(storage.getPosts());
+  }, []);
 
   return (
     <div className="flex min-h-screen flex-col">
