@@ -22,7 +22,7 @@ const SignIn = () => {
     if (!storage.getOnboardingCompleted()) {
       navigate("/onboarding/step-1");
     } else {
-      navigate("/dashboard");
+      navigate("/feed");
     }
   };
 

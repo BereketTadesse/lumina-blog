@@ -40,6 +40,7 @@ export const Navbar = () => {
         <nav className="hidden items-center gap-6 md:flex">
           {isLoggedIn ? (
             <>
+              {navLink("/feed", "Feed")}
               {navLink("/dashboard", "Dashboard")}
               {navLink("/explore", "Explore")}
               {navLink("/profile", "Profile")}
@@ -76,6 +77,7 @@ export const Navbar = () => {
         <nav className="flex flex-col gap-4 border-t bg-background px-6 py-4 md:hidden animate-fade-in">
           {isLoggedIn ? (
             <>
+              {navLink("/feed", "Feed")}
               {navLink("/dashboard", "Dashboard")}
               {navLink("/explore", "Explore")}
               {navLink("/profile", "Profile")}
