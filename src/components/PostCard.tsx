@@ -10,6 +10,10 @@ import {
   MessageCircle,
   Share2,
   Send,
+  Bookmark,
+  Plus,
+  PenLine,
+  BookOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,8 +38,17 @@ export const PostCard = ({ post }: PostCardProps) => {
     year: "numeric",
   });
 
-  const handleLike = () => setData(interactions.toggleLike(post.id));
-  const handleDislike = () => setData(interactions.toggleDislike(post.id));
+  const refresh = () => setData(interactions.get(post.id));
+
+  const handleLike = () => {
+    interactions.toggleLike(post.id);
+    refresh();
+  };
+
+  const handleDislike = () => {
+    interactions.toggleDislike(post.id);
+    refresh();
+  };
 
   const handleShare = async () => {
     const url = window.location.origin;
@@ -78,78 +91,90 @@ export const PostCard = ({ post }: PostCardProps) => {
       </div>
 
       {/* Post Image (LinkedIn Style) */}
-      <div className="w-full bg-muted mt-2">
+      <div className="w-full bg-muted relative">
+        <div className="absolute top-4 left-4 z-10">
+          <span className="bg-[#E7F6F2] text-[#2C6E49] text-[10px] font-bold px-2 py-1 rounded uppercase tracking-wider border border-[#2C6E49]/20">
+            #{post.tags?.[0] || "Programming"}
+          </span>
+        </div>
         <img
           src={`https://picsum.photos/seed/${post.id}/800/400`}
           alt="Post cover"
           className="w-full h-auto object-cover max-h-[400px]"
           loading="lazy"
         />
+        <div className="absolute bottom-4 left-4 flex gap-2">
+          <Button size="sm" className="bg-[#E7F6F2] hover:bg-[#D1EBE5] text-[#2C6E49] border-none text-[11px] font-bold h-8">
+            <BookOpen className="h-3 w-3 mr-1.5" />
+            Read now on Weg Blog
+          </Button>
+          <Button variant="secondary" size="sm" className="bg-white/90 hover:bg-white text-foreground border-none text-[11px] font-bold h-8">
+            <Bookmark className="h-3 w-3 mr-1.5" />
+            Save (for later)
+          </Button>
+          <Button variant="secondary" size="sm" className="bg-[#3A4750] hover:bg-[#2C363D] text-white border-none text-[11px] font-bold h-8">
+            <Plus className="h-3 w-3 mr-1.5" />
+            Add to Listening Queue
+          </Button>
+        </div>
       </div>
 
       {/* Content */}
-      <div className="px-5 py-4">
-        <h3 className="font-heading text-xl font-bold leading-tight text-card-foreground hover:text-primary transition-colors cursor-pointer">
+      <div className="px-5 py-5 space-y-3">
+        <h3 className="font-heading text-2xl font-bold leading-tight text-card-foreground hover:text-primary transition-colors cursor-pointer">
           {post.title}
         </h3>
-        <p className="mt-2 text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap">
+        <p className="text-[13px] text-foreground/80 leading-relaxed line-clamp-3">
           {post.content}
         </p>
       </div>
 
       {/* Interaction bar */}
-      <div className="flex items-center border-t px-3 py-1.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={handleLike}
-          className={cn(
-            "gap-1.5 text-muted-foreground hover:text-primary",
-            data.userLiked && "text-primary font-semibold"
-          )}
-        >
-          <ThumbsUp
-            className={cn("h-4 w-4", data.userLiked && "fill-primary")}
-          />
-          <span className="text-xs">{data.likes || ""}</span>
-        </Button>
+      <div className="flex items-center justify-between border-t px-5 py-3">
+        <div className="flex items-center gap-6">
+          <button
+            onClick={handleLike}
+            className={cn(
+              "flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary transition-colors",
+              data.userLiked && "text-primary"
+            )}
+          >
+            <ThumbsUp className={cn("h-4 w-4", data.userLiked && "fill-primary")} />
+            <span>Like</span>
+          </button>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={handleDislike}
-          className={cn(
-            "gap-1.5 text-muted-foreground hover:text-destructive",
-            data.userDisliked && "text-destructive font-semibold"
-          )}
-        >
-          <ThumbsDown
-            className={cn("h-4 w-4", data.userDisliked && "fill-destructive")}
-          />
-          <span className="text-xs">{data.dislikes || ""}</span>
-        </Button>
+          <button
+            onClick={handleDislike}
+            className={cn(
+              "flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-destructive transition-colors",
+              data.userDisliked && "text-destructive"
+            )}
+          >
+            <ThumbsDown className={cn("h-4 w-4", data.userDisliked && "fill-destructive")} />
+            <span>Dislike</span>
+          </button>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setShowComments((v) => !v)}
-          className="gap-1.5 text-muted-foreground hover:text-foreground"
-        >
-          <MessageCircle className="h-4 w-4" />
-          <span className="text-xs">
-            {data.comments.length || ""}
-          </span>
-        </Button>
+          <button
+            onClick={() => setShowComments((v) => !v)}
+            className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary transition-colors"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>Comment</span>
+          </button>
 
-        <Button
-          variant="ghost"
-          size="sm"
+          <button className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary transition-colors">
+            <Bookmark className="h-4 w-4" />
+            <span>Save</span>
+          </button>
+        </div>
+
+        <button
           onClick={handleShare}
-          className="ml-auto gap-1.5 text-muted-foreground hover:text-foreground"
+          className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary transition-colors"
         >
           <Share2 className="h-4 w-4" />
-          <span className="text-xs hidden sm:inline">Share</span>
-        </Button>
+          <span>Share</span>
+        </button>
       </div>
 
       {/* Comments section */}

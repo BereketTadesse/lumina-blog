@@ -17,7 +17,7 @@ export const RequireOnboarding = ({ children }: Props) => {
     return <Navigate to="/signin" replace />;
   }
   if (storage.getOnboardingCompleted()) {
-    return <Navigate to="/feed" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
   return <>{children}</>;
 };
@@ -34,7 +34,7 @@ export const RequireOnboardingComplete = ({ children }: Props) => {
 
 export const RedirectIfLoggedIn = ({ children }: Props) => {
   if (storage.getIsLoggedIn() && storage.getOnboardingCompleted()) {
-    return <Navigate to="/feed" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
   return <>{children}</>;
 };

@@ -65,7 +65,7 @@ const OnboardingStep3 = () => {
         about: form.about,
       });
       storage.setOnboardingCompleted(true);
-      navigate("/feed");
+      navigate("/dashboard");
     } catch (err: any) {
       setServerError(err.message || "An error occurred during profile update.");
     } finally {

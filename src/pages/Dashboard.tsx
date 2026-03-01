@@ -3,10 +3,10 @@ import { Navbar } from "@/components/Navbar";
 import { PostCard } from "@/components/PostCard";
 import { CreatePostModal } from "@/components/CreatePostModal";
 import { storage } from "@/lib/storage";
-import { LayoutDashboard } from "lucide-react";
+import { LeftSidebar } from "@/components/LeftSidebar";
+import { RightSidebar } from "@/components/RightSidebar";
 
 const Dashboard = () => {
-  const user = storage.getUser();
   const [posts, setPosts] = useState(() => storage.getPosts());
 
   const refresh = useCallback(() => {
@@ -14,38 +14,40 @@ const Dashboard = () => {
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col bg-[#F8F9FA]">
       <Navbar />
-      <div className="container flex-1 py-10">
-        <div className="flex flex-col gap-1 mb-8">
-          <div className="flex items-center gap-2 text-muted-foreground text-sm">
-            <LayoutDashboard className="h-4 w-4" />
-            Dashboard
-          </div>
-          <h1 className="font-heading text-3xl font-bold">
-            Welcome, {user?.username}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            Role: <span className="font-medium text-foreground">{user?.role}</span>
-          </p>
-        </div>
+      <main className="container flex-1 py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
 
-        <div className="mb-8">
-          <CreatePostModal onCreated={refresh} />
-        </div>
+          {/* Left Sidebar */}
+          <div className="lg:col-span-3 sticky top-24 self-start">
+            <LeftSidebar />
+          </div>
 
-        {posts.length === 0 ? (
-          <div className="rounded-lg border border-dashed bg-muted/50 p-12 text-center">
-            <p className="text-muted-foreground">No posts yet. Create your first one!</p>
+          {/* Main Feed */}
+          <div className="lg:col-span-6 space-y-6">
+            <CreatePostModal onCreated={refresh} />
+
+            {posts.length === 0 ? (
+              <div className="rounded-xl border border-dashed bg-card/50 p-12 text-center shadow-sm">
+                <p className="text-muted-foreground">No posts yet. Start the conversation!</p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-6">
+                {posts.map((post) => (
+                  <PostCard key={post.id} post={post} />
+                ))}
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="flex flex-col gap-6 max-w-2xl mx-auto">
-            {posts.map((post) => (
-              <PostCard key={post.id} post={post} />
-            ))}
+
+          {/* Right Sidebar */}
+          <div className="lg:col-span-3 sticky top-24 self-start">
+            <RightSidebar />
           </div>
-        )}
-      </div>
+
+        </div>
+      </main>
     </div>
   );
 };
