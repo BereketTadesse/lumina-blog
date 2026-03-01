@@ -67,7 +67,7 @@ const SignIn = () => {
 
         if (isComplete) {
           storage.setOnboardingCompleted(true);
-          navigate("/dashboard");
+          navigate("/feed");
         } else {
           storage.setOnboardingCompleted(false);
           navigate("/onboarding/step-1");
@@ -77,7 +77,7 @@ const SignIn = () => {
         if (!storage.getOnboardingCompleted()) {
           navigate("/onboarding/step-1");
         } else {
-          navigate("/dashboard");
+          navigate("/feed");
         }
       }
     } catch (err: any) {
