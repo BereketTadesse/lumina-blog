@@ -1,18 +1,26 @@
 import { useState, useMemo } from "react";
 import { Navbar } from "@/components/Navbar";
-import { PostCard } from "@/components/PostCard";
+import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { Input } from "@/components/ui/input";
-import { storage } from "@/lib/storage";
-import { Search, Compass } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { storage, Post } from "@/lib/storage";
+import { Search, Compass, Calendar } from "lucide-react";
 
 const Explore = () => {
   const [query, setQuery] = useState("");
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const allPosts = storage.getPosts();
 
-  const filtered = useMemo(
-    () => allPosts.filter((p) => p.title.toLowerCase().includes(query.toLowerCase())),
-    [allPosts, query]
-  );
+  const filtered = useMemo(() => {
+    const q = query.toLowerCase();
+    return allPosts.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.authorUsername.toLowerCase().includes(q) ||
+        p.tags.some((t) => t.toLowerCase().includes(q))
+    );
+  }, [allPosts, query]);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -31,7 +39,7 @@ const Explore = () => {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by title..."
+            placeholder="Search by title, tag, or author..."
             className="pl-10"
           />
         </div>
@@ -39,19 +47,84 @@ const Explore = () => {
         {filtered.length === 0 ? (
           <div className="rounded-lg border border-dashed bg-muted/50 p-12 text-center">
             <p className="text-muted-foreground">
-              {allPosts.length === 0 ? "No posts yet. Be the first to write one!" : "No posts match your search."}
+              {allPosts.length === 0
+                ? "No posts yet. Be the first to write one!"
+                : "No posts match your search."}
             </p>
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {filtered.map((post) => (
-              <PostCard key={post.id} post={post} />
+              <ExploreCard
+                key={post.id}
+                post={post}
+                onClick={() => setSelectedPost(post)}
+              />
             ))}
           </div>
         )}
       </div>
+
+      <ReadMoreModal
+        post={selectedPost}
+        open={!!selectedPost}
+        onOpenChange={(open) => !open && setSelectedPost(null)}
+      />
     </div>
   );
 };
+
+function ExploreCard({ post, onClick }: { post: Post; onClick: () => void }) {
+  const date = new Date(post.createdAt).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  const profile = storage.getUserProfile(post.authorUsername);
+  const initials = post.authorUsername.slice(0, 2).toUpperCase();
+
+  return (
+    <article
+      onClick={onClick}
+      className="group cursor-pointer rounded-xl border bg-card shadow-sm transition-all hover:shadow-md overflow-hidden"
+    >
+      {post.coverImage && (
+        <div className="h-40 overflow-hidden">
+          <img
+            src={post.coverImage}
+            alt={post.title}
+            className="h-full w-full object-cover transition-transform group-hover:scale-105"
+            loading="lazy"
+          />
+        </div>
+      )}
+      <div className="p-4 space-y-3">
+        <div className="flex flex-wrap gap-1">
+          {post.tags.map((tag) => (
+            <Badge key={tag} variant="secondary" className="text-[10px]">
+              {tag}
+            </Badge>
+          ))}
+        </div>
+        <h3 className="font-heading text-lg font-semibold leading-tight group-hover:text-primary transition-colors">
+          {post.title}
+        </h3>
+        <p className="text-sm text-muted-foreground line-clamp-2">{post.excerpt}</p>
+        <div className="flex items-center gap-2 pt-1">
+          <Avatar className="h-6 w-6">
+            <AvatarFallback className="bg-accent text-accent-foreground text-[9px] font-semibold">
+              {initials}
+            </AvatarFallback>
+          </Avatar>
+          <span className="text-xs font-medium">{profile?.fullName || post.authorUsername}</span>
+          <span className="text-xs text-muted-foreground flex items-center gap-1 ml-auto">
+            <Calendar className="h-3 w-3" />
+            {date}
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}
 
 export default Explore;
