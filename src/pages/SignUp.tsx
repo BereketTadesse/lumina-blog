@@ -9,8 +9,11 @@ import { storage } from "@/lib/storage";
 
 const SignUp = () => {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ username: "", email: "", password: "", role: "Writer" });
+  const [form, setForm] = useState({ username: "", email: "", password: "", role: "User" });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverError, setServerError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -21,13 +24,45 @@ const SignUp = () => {
     return Object.keys(e).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setServerError("");
     if (!validate()) return;
-    storage.setUser({ username: form.username, email: form.email, role: form.role });
-    storage.setIsLoggedIn(true);
-    storage.setOnboardingCompleted(false);
-    navigate("/onboarding/step-1");
+
+    try {
+      setLoading(true);
+      const res = await fetch("https://weg-blog.onrender.com/api/users/register", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          username: form.username,
+          email: form.email,
+          password: form.password,
+          role: form.role.toLowerCase(), // Ensure 'Writer'/'Admin' becomes 'writer'/'admin'
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.message || "Failed to create account. Please try again.");
+      }
+
+      setSuccessMessage("Account created successfully! Please verify your email before logging in.");
+
+      // Optionally redirect to signin after a few seconds
+      setTimeout(() => {
+        navigate("/signin");
+      }, 4000);
+
+    } catch (err: any) {
+      setServerError(err.message || "An error occurred during sign up.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -39,39 +74,59 @@ const SignUp = () => {
             <h1 className="font-heading text-3xl font-bold">Create your account</h1>
             <p className="mt-2 text-sm text-muted-foreground">Join Weg Blog and start sharing your ideas.</p>
           </div>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
-              <Input id="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="johndoe" />
-              {errors.username && <p className="text-xs text-destructive">{errors.username}</p>}
+
+          {successMessage ? (
+            <div className="text-center p-6 bg-green-50 text-green-700 rounded-lg border border-green-200">
+              <h2 className="text-xl font-semibold mb-2">Check your email!</h2>
+              <p>{successMessage}</p>
+              <Button
+                className="mt-4"
+                variant="outline"
+                onClick={() => navigate("/signin")}
+              >
+                Go to Sign In
+              </Button>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@example.com" />
-              {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input id="password" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Min 8 characters" />
-              {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
-            </div>
-            <div className="space-y-2">
-              <Label>Role</Label>
-              <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Reader">Reader</SelectItem>
-                  <SelectItem value="Writer">Writer</SelectItem>
-                  <SelectItem value="Admin">Admin</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <Button type="submit" className="w-full" size="lg">Create Account</Button>
-          </form>
-          <p className="mt-6 text-center text-sm text-muted-foreground">
-            Already have an account?{" "}
-            <Link to="/signin" className="font-medium text-primary hover:underline">Sign In</Link>
-          </p>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {serverError && <p className="text-sm text-destructive text-center">{serverError}</p>}
+              <div className="space-y-2">
+                <Label htmlFor="username">Username</Label>
+                <Input id="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="johndoe" />
+                {errors.username && <p className="text-xs text-destructive">{errors.username}</p>}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="email">Email</Label>
+                <Input id="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@example.com" />
+                {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <Input id="password" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Min 8 characters" />
+                {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
+              </div>
+              <div className="space-y-2">
+                <Label>Role</Label>
+                <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="User">User</SelectItem>
+                    <SelectItem value="Admin">Admin</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button type="submit" className="w-full" size="lg" disabled={loading}>
+                {loading ? "Creating Account..." : "Create Account"}
+              </Button>
+            </form>
+          )}
+
+          {!successMessage && (
+            <p className="mt-6 text-center text-sm text-muted-foreground">
+              Already have an account?{" "}
+              <Link to="/signin" className="font-medium text-primary hover:underline">Sign In</Link>
+            </p>
+          )}
         </div>
       </div>
     </div>

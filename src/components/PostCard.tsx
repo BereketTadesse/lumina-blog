@@ -77,12 +77,22 @@ export const PostCard = ({ post }: PostCardProps) => {
         </div>
       </div>
 
+      {/* Post Image (LinkedIn Style) */}
+      <div className="w-full bg-muted mt-2">
+        <img
+          src={`https://picsum.photos/seed/${post.id}/800/400`}
+          alt="Post cover"
+          className="w-full h-auto object-cover max-h-[400px]"
+          loading="lazy"
+        />
+      </div>
+
       {/* Content */}
-      <div className="px-5 pb-3">
-        <h3 className="font-heading text-lg font-semibold leading-tight text-card-foreground group-hover:text-primary transition-colors">
+      <div className="px-5 py-4">
+        <h3 className="font-heading text-xl font-bold leading-tight text-card-foreground hover:text-primary transition-colors cursor-pointer">
           {post.title}
         </h3>
-        <p className="mt-2 line-clamp-3 text-sm text-muted-foreground leading-relaxed">
+        <p className="mt-2 text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap">
           {post.content}
         </p>
       </div>

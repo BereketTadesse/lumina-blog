@@ -14,6 +14,9 @@ import Dashboard from "./pages/Dashboard";
 import Explore from "./pages/Explore";
 import Profile from "./pages/Profile";
 import NotFound from "./pages/NotFound";
+import VerifyEmail from "./pages/VerifyEmail";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 
 const queryClient = new QueryClient();
 
@@ -33,6 +36,9 @@ const App = () => (
           <Route path="/dashboard" element={<RequireOnboardingComplete><Dashboard /></RequireOnboardingComplete>} />
           <Route path="/explore" element={<RequireOnboardingComplete><Explore /></RequireOnboardingComplete>} />
           <Route path="/profile" element={<RequireOnboardingComplete><Profile /></RequireOnboardingComplete>} />
+          <Route path="/verify/:token" element={<RedirectIfLoggedIn><VerifyEmail /></RedirectIfLoggedIn>} />
+          <Route path="/forgot-password" element={<RedirectIfLoggedIn><ForgotPassword /></RedirectIfLoggedIn>} />
+          <Route path="/reset-password/:token" element={<RedirectIfLoggedIn><ResetPassword /></RedirectIfLoggedIn>} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>

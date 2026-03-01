@@ -39,7 +39,7 @@ const Dashboard = () => {
             <p className="text-muted-foreground">No posts yet. Create your first one!</p>
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="flex flex-col gap-6 max-w-2xl mx-auto">
             {posts.map((post) => (
               <PostCard key={post.id} post={post} />
             ))}

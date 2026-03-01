@@ -12,6 +12,8 @@ const OnboardingStep3 = () => {
   const navigate = useNavigate();
   const user = storage.getUser();
   const existing = storage.getProfile();
+  const [loading, setLoading] = useState(false);
+  const [serverError, setServerError] = useState("");
   const [form, setForm] = useState({
     fullName: existing?.fullName || "",
     birthDate: existing?.birthDate || "",
@@ -19,16 +21,56 @@ const OnboardingStep3 = () => {
     about: existing?.about || "",
   });
 
-  const handleFinish = () => {
-    storage.setProfile({
+  const handleFinish = async () => {
+    setServerError("");
+    // Gather all info from previous steps and this step
+    const profilePic = storage.getProfileImage() || "";
+    // Note: If profilePic is a base64 string and your backend expects a file or URL, 
+    // you might need a different handling method (like FormData).
+    // Assuming backend accepts base64 dataUrl for now.
+    const bio = storage.getBio() || "";
+
+    const payload = {
       fullName: form.fullName,
-      username: user?.username || "",
+      bio: bio,
       birthDate: form.birthDate,
       location: form.location,
-      about: form.about,
-    });
-    storage.setOnboardingCompleted(true);
-    navigate("/dashboard");
+      aboutMe: form.about,
+      profilePic: profilePic
+    };
+
+    try {
+      setLoading(true);
+      const res = await fetch("https://weg-blog.onrender.com/api/users/updateProfile", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.message || "Failed to update profile. Please try again.");
+      }
+
+      // Save locally to keep the UI in sync
+      storage.setProfile({
+        fullName: form.fullName,
+        username: user?.username || "",
+        birthDate: form.birthDate,
+        location: form.location,
+        about: form.about,
+      });
+      storage.setOnboardingCompleted(true);
+      navigate("/dashboard");
+    } catch (err: any) {
+      setServerError(err.message || "An error occurred during profile update.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -42,6 +84,7 @@ const OnboardingStep3 = () => {
             <p className="mt-2 text-sm text-muted-foreground">Complete your profile information.</p>
           </div>
           <div className="mt-8 space-y-4">
+            {serverError && <p className="text-sm text-destructive text-center">{serverError}</p>}
             <div className="space-y-2">
               <Label>Username</Label>
               <Input value={user?.username || ""} disabled className="bg-muted" />
@@ -64,8 +107,10 @@ const OnboardingStep3 = () => {
             </div>
           </div>
           <div className="mt-10 flex justify-between">
-            <Button variant="ghost" onClick={() => navigate("/onboarding/step-2")}>Back</Button>
-            <Button onClick={handleFinish}>Finish Setup</Button>
+            <Button variant="ghost" onClick={() => navigate("/onboarding/step-2")} disabled={loading}>Back</Button>
+            <Button onClick={handleFinish} disabled={loading}>
+              {loading ? "Saving..." : "Finish Setup"}
+            </Button>
           </div>
         </div>
       </div>
