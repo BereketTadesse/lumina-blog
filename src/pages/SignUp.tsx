@@ -72,7 +72,7 @@ const SignUp = () => {
         <div className="w-full max-w-md animate-fade-in">
           <div className="text-center mb-8">
             <h1 className="font-heading text-3xl font-bold">Create your account</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Join Weg Blog and start sharing your ideas.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Join D7 Blog and start sharing your ideas.</p>
           </div>
 
           {successMessage ? (

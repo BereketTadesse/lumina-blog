@@ -72,11 +72,11 @@ export const CreatePostModal = ({ onCreated }: Props) => {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <div className="bg-card border rounded-xl p-4 flex gap-3 items-center cursor-pointer hover:bg-accent/50 transition-all shadow-sm group">
-          <div className="h-10 w-10 rounded-full bg-accent flex items-center justify-center shrink-0">
+        <div className="group flex cursor-pointer items-center gap-3 rounded-3xl border border-border/70 bg-card/85 p-4 shadow-sm transition-all hover:bg-accent/20 dark:border-white/8 dark:bg-white/[0.04] dark:shadow-[0_18px_45px_rgba(0,0,0,0.3)]">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent shadow-sm">
             <Plus className="h-5 w-5 text-primary group-hover:scale-110 transition-transform" />
           </div>
-          <div className="flex-1 bg-muted/50 rounded-full px-5 py-2.5 text-muted-foreground text-sm font-medium border border-transparent group-hover:border-primary/20 group-hover:bg-muted transition-all">
+          <div className="flex-1 rounded-full border border-transparent bg-muted/60 px-5 py-3 text-sm font-medium text-muted-foreground transition-all group-hover:border-primary/20 group-hover:bg-muted dark:bg-white/[0.04]">
             Start a post...
           </div>
         </div>

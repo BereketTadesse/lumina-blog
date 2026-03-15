@@ -14,38 +14,41 @@ const Dashboard = () => {
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F8F9FA]">
+    <div className="flex min-h-screen flex-col bg-background dark:bg-[#0b1018] lg:h-screen lg:overflow-hidden">
       <Navbar />
-      <main className="container flex-1 py-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <main className="relative flex-1 overflow-hidden py-8 dark:bg-[radial-gradient(circle_at_top,hsl(var(--brand-glow))/0.1,transparent_26%),linear-gradient(180deg,#0b1018_0%,#0d1320_42%,#0b1018_100%)] lg:h-[calc(100vh-4rem)] lg:overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 dark:bg-[linear-gradient(90deg,transparent,rgba(22,30,46,0.22)_30%,rgba(22,30,46,0.18)_70%,transparent)]" />
+        <div className="relative h-full px-4 sm:px-6 lg:overflow-hidden lg:px-8">
+          <div className="grid grid-cols-1 gap-8 lg:h-full lg:grid-cols-12">
 
-          {/* Left Sidebar */}
-          <div className="lg:col-span-3 sticky top-24 self-start">
-            <LeftSidebar />
+            {/* Left Sidebar */}
+            <div className="self-start lg:col-span-3 lg:h-full">
+              <LeftSidebar />
+            </div>
+
+            {/* Main Feed */}
+            <div className="space-y-6 lg:col-span-6 lg:h-full lg:overflow-y-auto lg:pr-2">
+              <CreatePostModal onCreated={refresh} />
+
+              {posts.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-border/70 bg-card/70 p-12 text-center shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
+                  <p className="text-muted-foreground">No posts yet. Start the conversation!</p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-6">
+                  {posts.map((post) => (
+                    <PostCard key={post.id} post={post} />
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Right Sidebar */}
+            <div className="self-start lg:col-span-3 lg:h-full">
+              <RightSidebar />
+            </div>
+
           </div>
-
-          {/* Main Feed */}
-          <div className="lg:col-span-6 space-y-6">
-            <CreatePostModal onCreated={refresh} />
-
-            {posts.length === 0 ? (
-              <div className="rounded-xl border border-dashed bg-card/50 p-12 text-center shadow-sm">
-                <p className="text-muted-foreground">No posts yet. Start the conversation!</p>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-6">
-                {posts.map((post) => (
-                  <PostCard key={post.id} post={post} />
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Right Sidebar */}
-          <div className="lg:col-span-3 sticky top-24 self-start">
-            <RightSidebar />
-          </div>
-
         </div>
       </main>
     </div>

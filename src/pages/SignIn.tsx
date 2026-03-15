@@ -94,7 +94,7 @@ const SignIn = () => {
         <div className="w-full max-w-md animate-fade-in">
           <div className="text-center mb-8">
             <h1 className="font-heading text-3xl font-bold">Welcome back</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Sign in to your Weg Blog account.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Sign in to your D7 Blog account.</p>
           </div>
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && <p className="text-sm text-destructive text-center">{error}</p>}
