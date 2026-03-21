@@ -40,6 +40,13 @@ export const interactions = {
     return ensure(postId);
   },
 
+  set(postId: string, data: PostInteractions): PostInteractions {
+    const all = getAll();
+    all[postId] = data;
+    save(all);
+    return data;
+  },
+
   toggleLike(postId: string): PostInteractions {
     const all = getAll();
     const p = all[postId] ?? { likes: 0, dislikes: 0, userLiked: false, userDisliked: false, comments: [] };

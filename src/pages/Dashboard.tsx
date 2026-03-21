@@ -9,6 +9,17 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { Post, storage } from "@/lib/storage";
 import { EditPostModal } from "@/components/EditPostModal";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 const Dashboard = () => {
@@ -17,6 +28,7 @@ const Dashboard = () => {
   const [view, setView] = useState<"all" | "mine">("all");
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [postToDelete, setPostToDelete] = useState<Post | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [userId, setUserId] = useState(storedUser?.id);
   const allBlogsQuery = useBlogs();
@@ -82,16 +94,23 @@ const Dashboard = () => {
 
   const handleDeletePost = useCallback(
     async (post: Post) => {
-      const shouldDelete = window.confirm(`Delete "${post.title}"? This action cannot be undone.`);
-      if (!shouldDelete) return;
+      setPostToDelete(post);
+    },
+    []
+  );
+
+  const confirmDeletePost = useCallback(
+    async () => {
+      if (!postToDelete) return;
 
       try {
-        setDeletingId(post.id);
-        await deleteBlogPost(post.id);
+        setDeletingId(postToDelete.id);
+        await deleteBlogPost(postToDelete.id);
         toast.success("Post deleted successfully.");
-        if (selectedPost?.id === post.id) {
+        if (selectedPost?.id === postToDelete.id) {
           setSelectedPost(null);
         }
+        setPostToDelete(null);
         refresh();
       } catch (error) {
         const message = error instanceof Error ? error.message : "Failed to delete blog.";
@@ -100,7 +119,7 @@ const Dashboard = () => {
         setDeletingId(null);
       }
     },
-    [refresh, selectedPost?.id]
+    [postToDelete, refresh, selectedPost?.id]
   );
 
   return (
@@ -187,6 +206,67 @@ const Dashboard = () => {
           onOpenChange={(open) => !open && setEditingPost(null)}
           onSaved={refresh}
         />
+        <AlertDialog open={!!postToDelete} onOpenChange={(open) => !open && setPostToDelete(null)}>
+          <AlertDialogContent className="overflow-hidden border-0 bg-transparent p-0 shadow-none sm:max-w-lg">
+            <div className="relative overflow-hidden rounded-[32px] border border-border/70 bg-[linear-gradient(160deg,rgba(255,255,255,0.92),rgba(248,250,252,0.98))] shadow-[0_24px_80px_rgba(15,23,42,0.18)] backdrop-blur-xl dark:border-white/10 dark:bg-[linear-gradient(160deg,rgba(15,23,38,0.96),rgba(10,16,24,0.98))] dark:shadow-[0_28px_90px_rgba(0,0,0,0.55)]">
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(239,68,68,0.16),transparent_28%),radial-gradient(circle_at_top_left,rgba(59,130,246,0.14),transparent_24%)]" />
+              <div className="relative px-7 pb-6 pt-7">
+                <AlertDialogHeader className="space-y-5 text-left">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/20 bg-[linear-gradient(135deg,rgba(239,68,68,0.18),rgba(248,113,113,0.08))] text-red-500 shadow-sm">
+                      <Trash2 className="h-6 w-6" />
+                    </div>
+                    <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-background/70 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Confirm Action
+                    </div>
+                  </div>
+                  <div className="space-y-3">
+                    <AlertDialogTitle className="font-heading text-3xl leading-tight text-foreground">
+                      Remove this story?
+                    </AlertDialogTitle>
+                    <AlertDialogDescription className="text-sm leading-7 text-muted-foreground">
+                      This post will be removed from your profile feed and readers will no longer be able to open it.
+                    </AlertDialogDescription>
+                  </div>
+                </AlertDialogHeader>
+
+                {postToDelete && (
+                  <div className="mt-6 rounded-3xl border border-border/70 bg-background/80 p-5 shadow-sm dark:border-white/10 dark:bg-white/[0.04]">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
+                      Selected Post
+                    </p>
+                    <h3 className="mt-3 font-heading text-xl leading-snug text-foreground">
+                      {postToDelete.title}
+                    </h3>
+                    <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted-foreground">
+                      {postToDelete.content}
+                    </p>
+                  </div>
+                )}
+
+                <div className="mt-6 flex items-center gap-2 rounded-2xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-amber-500/15 font-semibold">
+                    !
+                  </span>
+                  This action is permanent and cannot be undone.
+                </div>
+
+                <AlertDialogFooter className="mt-7 sm:justify-end">
+                  <AlertDialogCancel className="rounded-2xl border-border/70 bg-background/80 px-5 hover:bg-muted/70 dark:border-white/10 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]">
+                    Keep It
+                  </AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={confirmDeletePost}
+                    className="rounded-2xl bg-[linear-gradient(135deg,#ef4444,#dc2626)] px-5 text-white shadow-[0_16px_35px_rgba(220,38,38,0.28)] hover:opacity-95 focus-visible:ring-red-500"
+                  >
+                    {postToDelete && deletingId === postToDelete.id ? "Removing..." : "Yes, Delete"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </div>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
       </main>
     </div>
   );

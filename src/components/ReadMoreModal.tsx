@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { toggleBlogLike } from "@/lib/posts-api";
 
 interface Props {
   post: Post | null;
@@ -34,6 +35,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   const [data, setData] = useState<PostInteractions | null>(null);
   const [commentText, setCommentText] = useState("");
   const [bookmarked, setBookmarked] = useState(false);
+  const [reactionPending, setReactionPending] = useState(false);
 
   useEffect(() => {
     if (!post) {
@@ -64,8 +66,45 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     .map((paragraph) => paragraph.trim())
     .filter(Boolean);
 
-  const handleLike = () => setData(interactions.toggleLike(post.id));
-  const handleDislike = () => setData(interactions.toggleDislike(post.id));
+  const handleLike = async () => {
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleLike(post.id);
+    setData(optimistic);
+    setReactionPending(true);
+
+    try {
+      await toggleBlogLike(post.id);
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setData(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update like.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
+  const handleDislike = async () => {
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleDislike(post.id);
+    setData(optimistic);
+    setReactionPending(true);
+
+    try {
+      if (previous.userLiked !== optimistic.userLiked) {
+        await toggleBlogLike(post.id);
+      }
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setData(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update reaction.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
   const handleShare = async () => {
     try {
       await navigator.clipboard.writeText(`${window.location.origin} — "${post.title}" by ${post.authorUsername}`);
@@ -135,12 +174,12 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
 
           {/* Actions */}
           <div className="flex items-center border-t border-b py-2 gap-1">
-            <Button variant="ghost" size="sm" onClick={handleLike}
+            <Button variant="ghost" size="sm" onClick={handleLike} disabled={reactionPending}
               className={cn("gap-1.5", currentData.userLiked && "text-primary font-semibold")}>
               <ThumbsUp className={cn("h-4 w-4", currentData.userLiked && "fill-primary")} />
               <span className="text-xs">{currentData.likes || ""}</span>
             </Button>
-            <Button variant="ghost" size="sm" onClick={handleDislike}
+            <Button variant="ghost" size="sm" onClick={handleDislike} disabled={reactionPending}
               className={cn("gap-1.5", currentData.userDisliked && "text-destructive font-semibold")}>
               <ThumbsDown className={cn("h-4 w-4", currentData.userDisliked && "fill-destructive")} />
               <span className="text-xs">{currentData.dislikes || ""}</span>

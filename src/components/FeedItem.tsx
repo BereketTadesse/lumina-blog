@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { toggleBlogLike } from "@/lib/posts-api";
 
 interface Props {
   post: Post;
@@ -23,6 +24,7 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
     interactions.get(post.id)
   );
   const [bookmarked, setBookmarked] = useState(false);
+  const [reactionPending, setReactionPending] = useState(false);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -35,7 +37,24 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
   const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
 
-  const handleLike = () => setData(interactions.toggleLike(post.id));
+  const handleLike = async () => {
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleLike(post.id);
+    setData(optimistic);
+    setReactionPending(true);
+
+    try {
+      await toggleBlogLike(post.id);
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setData(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update like.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
 
   const handleShare = async () => {
     try {
@@ -114,8 +133,9 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
             variant="ghost"
             size="icon"
             onClick={handleLike}
+            disabled={reactionPending}
             className={cn(
-              "rounded-full text-white/80 hover:text-white hover:bg-white/15",
+              "rounded-full text-white/80 hover:text-white hover:bg-white/15 disabled:pointer-events-none disabled:opacity-60",
               data.userLiked && "text-primary bg-white/10"
             )}
           >

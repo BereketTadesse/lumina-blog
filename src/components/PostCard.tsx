@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { toggleBlogLike } from "@/lib/posts-api";
 
 interface PostCardProps {
   post: Post;
@@ -40,6 +41,7 @@ export const PostCard = ({
   const [data, setData] = useState<PostInteractions>(() => interactions.get(post.id));
   const [showComments, setShowComments] = useState(false);
   const [commentText, setCommentText] = useState("");
+  const [reactionPending, setReactionPending] = useState(false);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -47,16 +49,44 @@ export const PostCard = ({
     year: "numeric",
   });
 
-  const refresh = () => setData(interactions.get(post.id));
+  const handleLike = async () => {
+    if (reactionPending) return;
 
-  const handleLike = () => {
-    interactions.toggleLike(post.id);
-    refresh();
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleLike(post.id);
+    setData(optimistic);
+    setReactionPending(true);
+
+    try {
+      await toggleBlogLike(post.id);
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setData(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update like.");
+    } finally {
+      setReactionPending(false);
+    }
   };
 
-  const handleDislike = () => {
-    interactions.toggleDislike(post.id);
-    refresh();
+  const handleDislike = async () => {
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleDislike(post.id);
+    setData(optimistic);
+    setReactionPending(true);
+
+    try {
+      if (previous.userLiked !== optimistic.userLiked) {
+        await toggleBlogLike(post.id);
+      }
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setData(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update reaction.");
+    } finally {
+      setReactionPending(false);
+    }
   };
 
   const handleShare = async () => {
@@ -189,8 +219,9 @@ export const PostCard = ({
         <div className="flex items-center gap-6">
           <button
             onClick={handleLike}
+            disabled={reactionPending}
             className={cn(
-              "flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary",
+              "flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary disabled:pointer-events-none disabled:opacity-60",
               data.userLiked && "text-primary"
             )}
           >
@@ -200,8 +231,9 @@ export const PostCard = ({
 
           <button
             onClick={handleDislike}
+            disabled={reactionPending}
             className={cn(
-              "flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-destructive",
+              "flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-destructive disabled:pointer-events-none disabled:opacity-60",
               data.userDisliked && "text-destructive"
             )}
           >

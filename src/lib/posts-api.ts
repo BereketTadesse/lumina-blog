@@ -203,29 +203,38 @@ const parseJsonSafe = async (response: Response) => {
 };
 
 const runPostMutation = async (
-  candidates: Array<{ url: string; method: "PUT" | "PATCH" | "DELETE"; body?: Record<string, unknown> }>
+  candidates: Array<{ url: string; method: "POST" | "PUT" | "PATCH" | "DELETE"; body?: Record<string, unknown> }>
 ) => {
   let lastMessage = "Request failed.";
 
   for (const candidate of candidates) {
-    const response = await fetch(candidate.url, {
-      method: candidate.method,
-      credentials: "include",
-      headers: candidate.body ? { "Content-Type": "application/json" } : undefined,
-      body: candidate.body ? JSON.stringify(candidate.body) : undefined,
-    });
+    try {
+      const response = await fetch(candidate.url, {
+        method: candidate.method,
+        credentials: "include",
+        headers: candidate.body ? { "Content-Type": "application/json" } : undefined,
+        body: candidate.body ? JSON.stringify(candidate.body) : undefined,
+      });
 
-    const payload = await parseJsonSafe(response);
+      const payload = await parseJsonSafe(response);
 
-    if (response.ok) {
-      return payload;
+      if (response.ok) {
+        return payload;
+      }
+
+      if (response.status !== 404) {
+        throw new Error((payload.message as string) || "Request failed.");
+      }
+
+      lastMessage = (payload.message as string) || lastMessage;
+    } catch (error) {
+      if (error instanceof TypeError) {
+        lastMessage = error.message || lastMessage;
+        continue;
+      }
+
+      throw error;
     }
-
-    if (response.status !== 404) {
-      throw new Error((payload.message as string) || "Request failed.");
-    }
-
-    lastMessage = (payload.message as string) || lastMessage;
   }
 
   throw new Error(lastMessage);
@@ -269,6 +278,14 @@ export const deleteBlogPost = async (postId: string) => {
   return runPostMutation([
     { url: `${POSTS_API_URL}/${postId}`, method: "DELETE" },
     { url: `${POSTS_API_URL}/deleteBlog/${postId}`, method: "DELETE" },
+  ]);
+};
+
+export const toggleBlogLike = async (postId: string) => {
+  return runPostMutation([
+    { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "POST" },
+    { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PUT" },
+    { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PATCH" },
   ]);
 };
 
