@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { toggleBlogLike } from "@/lib/posts-api";
+import { createBlogComment, toggleBlogLike } from "@/lib/posts-api";
 
 interface Props {
   post: Post | null;
@@ -36,6 +36,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   const [commentText, setCommentText] = useState("");
   const [bookmarked, setBookmarked] = useState(false);
   const [reactionPending, setReactionPending] = useState(false);
+  const [commentPending, setCommentPending] = useState(false);
 
   useEffect(() => {
     if (!post) {
@@ -43,7 +44,13 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
       return;
     }
 
-    setData(interactions.get(post.id));
+    setData(
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+      })
+    );
     setCommentText("");
   }, [post]);
 
@@ -113,11 +120,24 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
       toast.error("Could not copy link");
     }
   };
-  const handleComment = () => {
+  const handleComment = async () => {
     if (!commentText.trim()) return;
+    if (commentPending) return;
+
     const user = storage.getUser();
-    setData(interactions.addComment(post.id, user?.username ?? "Anonymous", commentText.trim()));
-    setCommentText("");
+    const nextComment = commentText.trim();
+
+    try {
+      setCommentPending(true);
+      await createBlogComment(post.id, nextComment);
+      setData(interactions.addComment(post.id, user?.username ?? "Anonymous", nextComment));
+      setCommentText("");
+      toast.success("Comment posted.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to post comment.");
+    } finally {
+      setCommentPending(false);
+    }
   };
 
   return (
@@ -186,7 +206,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             </Button>
             <Button variant="ghost" size="sm" className="gap-1.5">
               <MessageCircle className="h-4 w-4" />
-              <span className="text-xs">{currentData.comments.length || ""}</span>
+              <span className="text-xs">{currentData.commentsCount}</span>
             </Button>
             <div className="ml-auto flex gap-1">
               <Button variant="ghost" size="sm" onClick={() => setBookmarked(!bookmarked)}
@@ -229,10 +249,11 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
               onChange={(e) => setCommentText(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleComment()}
               placeholder="Write a comment..."
+              disabled={commentPending}
               className="text-sm h-9"
             />
             <Button size="icon" variant="ghost" onClick={handleComment}
-              disabled={!commentText.trim()} className="shrink-0 text-primary">
+              disabled={!commentText.trim() || commentPending} className="shrink-0 text-primary">
               <Send className="h-4 w-4" />
             </Button>
           </div>

@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Post } from "@/lib/storage";
+import { Comment, interactions } from "@/lib/interactions";
 
 const BLOGS_API_URL = "https://weg-blog.onrender.com/api/posts/getAllBlogs";
 const USER_BLOGS_API_URL = "https://weg-blog.onrender.com/api/posts/user";
 const POSTS_API_URL = "https://weg-blog.onrender.com/api/posts";
+const COMMENTS_API_URL = "https://weg-blog.onrender.com/api/comments";
 
 type ApiAuthor = {
   username?: string;
@@ -36,6 +38,31 @@ type ApiBlog = {
   updatedAt?: string;
   author?: ApiAuthor | string;
   user?: ApiAuthor | string;
+  username?: string;
+  authorName?: string;
+  likes?: unknown[] | number;
+  dislikes?: unknown[] | number;
+  comments?: unknown[] | number;
+};
+
+type ApiComment = {
+  _id?: string;
+  id?: string;
+  comment?: string;
+  text?: string;
+  content?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  user?: {
+    username?: string;
+    fullName?: string;
+    name?: string;
+  } | string;
+  author?: {
+    username?: string;
+    fullName?: string;
+    name?: string;
+  } | string;
   username?: string;
   authorName?: string;
 };
@@ -81,6 +108,18 @@ const asStringArray = (value: unknown): string[] => {
   }
 
   return [];
+};
+
+const countItems = (value: unknown): number => {
+  if (Array.isArray(value)) {
+    return value.length;
+  }
+
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+
+  return 0;
 };
 
 const toExcerpt = (blog: ApiBlog) => {
@@ -156,6 +195,9 @@ const normalizeBlog = (blog: ApiBlog, index: number): Post => {
     authorFullName: toAuthorFullName(blog),
     authorProfileImage: toAuthorProfileImage(blog),
     createdAt: blog.createdAt || blog.updatedAt || new Date().toISOString(),
+    likesCount: countItems(blog.likes),
+    dislikesCount: countItems(blog.dislikes),
+    commentsCount: countItems(blog.comments),
   };
 };
 
@@ -186,6 +228,57 @@ const extractBlogs = (payload: unknown): ApiBlog[] => {
   }
 
   return [];
+};
+
+const extractComments = (payload: unknown): ApiComment[] => {
+  if (Array.isArray(payload)) {
+    return payload as ApiComment[];
+  }
+
+  if (!payload || typeof payload !== "object") {
+    return [];
+  }
+
+  const data = payload as Record<string, unknown>;
+  const candidates = [data.comments, data.data, data.result, payload];
+
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) {
+      return candidate as ApiComment[];
+    }
+
+    if (candidate && typeof candidate === "object") {
+      const nested = candidate as Record<string, unknown>;
+
+      if (Array.isArray(nested.comments)) return nested.comments as ApiComment[];
+      if (Array.isArray(nested.data)) return nested.data as ApiComment[];
+    }
+  }
+
+  return [];
+};
+
+const normalizeComment = (comment: ApiComment, index: number): Comment => {
+  const authorObject = typeof comment.author === "object" && comment.author ? comment.author : null;
+  const userObject = typeof comment.user === "object" && comment.user ? comment.user : null;
+
+  return {
+    id: comment._id || comment.id || `comment-${index}`,
+    author:
+      authorObject?.fullName ||
+      userObject?.fullName ||
+      authorObject?.username ||
+      userObject?.username ||
+      authorObject?.name ||
+      userObject?.name ||
+      (typeof comment.author === "string" ? comment.author : "") ||
+      (typeof comment.user === "string" ? comment.user : "") ||
+      comment.username ||
+      comment.authorName ||
+      "Anonymous",
+    text: comment.comment || comment.text || comment.content || "",
+    createdAt: comment.createdAt || comment.updatedAt || new Date().toISOString(),
+  };
 };
 
 const parseJsonSafe = async (response: Response) => {
@@ -240,6 +333,62 @@ const runPostMutation = async (
   throw new Error(lastMessage);
 };
 
+const runJsonMutation = async (
+  candidates: Array<{ url: string; method: "POST" | "PUT" | "PATCH"; body: Record<string, unknown> }>
+) => {
+  let lastMessage = "Request failed.";
+
+  for (const candidate of candidates) {
+    try {
+      const response = await fetch(candidate.url, {
+        method: candidate.method,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(candidate.body),
+      });
+
+      const payload = await parseJsonSafe(response);
+
+      if (response.ok) {
+        return payload;
+      }
+
+      if (![400, 404, 422].includes(response.status)) {
+        throw new Error((payload.message as string) || "Request failed.");
+      }
+
+      lastMessage = (payload.message as string) || lastMessage;
+    } catch (error) {
+      if (error instanceof TypeError) {
+        lastMessage = error.message || lastMessage;
+        continue;
+      }
+
+      throw error;
+    }
+  }
+
+  throw new Error(lastMessage);
+};
+
+const fetchCommentsByPost = async (postId: string): Promise<Comment[]> => {
+  const response = await fetch(`${COMMENTS_API_URL}/getCommentsByPost/${postId}`, {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    if (response.status === 404) {
+      return [];
+    }
+
+    throw new Error("Failed to load comments.");
+  }
+
+  const payload = (await response.json()) as unknown;
+  return extractComments(payload).map(normalizeComment);
+};
+
 const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
   const response = await fetch(url, {
     method: "GET",
@@ -251,7 +400,36 @@ const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
   }
 
   const payload = (await response.json()) as unknown;
-  return extractBlogs(payload).map(normalizeBlog);
+  const posts = extractBlogs(payload).map(normalizeBlog);
+
+  const enrichedPosts = await Promise.all(
+    posts.map(async (post) => {
+      try {
+        const comments = await fetchCommentsByPost(post.id);
+        interactions.syncCounts(post.id, {
+          likes: post.likesCount,
+          dislikes: post.dislikesCount,
+          commentsCount: comments.length,
+          comments,
+        });
+
+        return {
+          ...post,
+          commentsCount: comments.length,
+        };
+      } catch {
+        interactions.syncCounts(post.id, {
+          likes: post.likesCount,
+          dislikes: post.dislikesCount,
+          commentsCount: post.commentsCount,
+        });
+
+        return post;
+      }
+    })
+  );
+
+  return enrichedPosts;
 };
 
 export const fetchBlogs = async (): Promise<Post[]> => {
@@ -286,6 +464,16 @@ export const toggleBlogLike = async (postId: string) => {
     { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "POST" },
     { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PUT" },
     { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PATCH" },
+  ]);
+};
+
+export const createBlogComment = async (postId: string, comment: string) => {
+  const url = `https://weg-blog.onrender.com/api/comments/createComment/${postId}`;
+
+  return runJsonMutation([
+    { url, method: "POST", body: { comment } },
+    { url, method: "POST", body: { text: comment } },
+    { url, method: "POST", body: { content: comment } },
   ]);
 };
 

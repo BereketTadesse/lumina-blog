@@ -31,6 +31,9 @@ export interface Post {
   authorFullName?: string;
   authorProfileImage?: string;
   createdAt: string;
+  likesCount?: number;
+  dislikesCount?: number;
+  commentsCount?: number;
 }
 
 const KEYS = {

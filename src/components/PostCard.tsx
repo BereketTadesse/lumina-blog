@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
 import { interactions, PostInteractions } from "@/lib/interactions";
 import {
@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { toggleBlogLike } from "@/lib/posts-api";
+import { createBlogComment, toggleBlogLike } from "@/lib/posts-api";
 
 interface PostCardProps {
   post: Post;
@@ -42,6 +42,17 @@ export const PostCard = ({
   const [showComments, setShowComments] = useState(false);
   const [commentText, setCommentText] = useState("");
   const [reactionPending, setReactionPending] = useState(false);
+  const [commentPending, setCommentPending] = useState(false);
+
+  useEffect(() => {
+    setData(
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+      })
+    );
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount]);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -99,12 +110,25 @@ export const PostCard = ({
     }
   };
 
-  const handleComment = () => {
+  const handleComment = async () => {
     if (!commentText.trim()) return;
+    if (commentPending) return;
+
     const user = storage.getUser();
     const author = user?.username ?? "Anonymous";
-    setData(interactions.addComment(post.id, author, commentText.trim()));
-    setCommentText("");
+    const nextComment = commentText.trim();
+
+    try {
+      setCommentPending(true);
+      await createBlogComment(post.id, nextComment);
+      setData(interactions.addComment(post.id, author, nextComment));
+      setCommentText("");
+      toast.success("Comment posted.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to post comment.");
+    } finally {
+      setCommentPending(false);
+    }
   };
 
   const initials = post.authorUsername.slice(0, 2).toUpperCase();
@@ -226,7 +250,7 @@ export const PostCard = ({
             )}
           >
             <ThumbsUp className={cn("h-4 w-4", data.userLiked && "fill-primary")} />
-            <span>Like</span>
+            <span>{data.likes} Likes</span>
           </button>
 
           <button
@@ -238,7 +262,7 @@ export const PostCard = ({
             )}
           >
             <ThumbsDown className={cn("h-4 w-4", data.userDisliked && "fill-destructive")} />
-            <span>Dislike</span>
+            <span>{data.dislikes} Dislikes</span>
           </button>
 
           <button
@@ -246,7 +270,7 @@ export const PostCard = ({
             className="flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
           >
             <MessageCircle className="h-4 w-4" />
-            <span>Comment</span>
+            <span>{data.commentsCount} Comments</span>
           </button>
 
           <button className="flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary">
@@ -295,13 +319,14 @@ export const PostCard = ({
               onChange={(e) => setCommentText(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleComment()}
               placeholder="Write a comment..."
+              disabled={commentPending}
               className="h-9 text-sm"
             />
             <Button
               size="icon"
               variant="ghost"
               onClick={handleComment}
-              disabled={!commentText.trim()}
+              disabled={!commentText.trim() || commentPending}
               className="shrink-0 text-primary hover:text-primary"
             >
               <Send className="h-4 w-4" />

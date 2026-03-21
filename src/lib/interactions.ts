@@ -3,6 +3,7 @@
 export interface PostInteractions {
   likes: number;
   dislikes: number;
+  commentsCount: number;
   userLiked: boolean;
   userDisliked: boolean;
   comments: Comment[];
@@ -29,7 +30,13 @@ function save(data: Record<string, PostInteractions>) {
 function ensure(postId: string): PostInteractions {
   const all = getAll();
   if (!all[postId]) {
-    all[postId] = { likes: 0, dislikes: 0, userLiked: false, userDisliked: false, comments: [] };
+    all[postId] = { likes: 0, dislikes: 0, commentsCount: 0, userLiked: false, userDisliked: false, comments: [] };
+    save(all);
+  } else if (typeof all[postId].commentsCount !== "number") {
+    all[postId] = {
+      ...all[postId],
+      commentsCount: Array.isArray(all[postId].comments) ? all[postId].comments.length : 0,
+    };
     save(all);
   }
   return all[postId];
@@ -38,6 +45,33 @@ function ensure(postId: string): PostInteractions {
 export const interactions = {
   get(postId: string): PostInteractions {
     return ensure(postId);
+  },
+
+  syncCounts(
+    postId: string,
+    counts: { likes?: number; dislikes?: number; commentsCount?: number; comments?: Comment[] }
+  ): PostInteractions {
+    const all = getAll();
+    const existing = all[postId] ?? {
+      likes: 0,
+      dislikes: 0,
+      commentsCount: 0,
+      userLiked: false,
+      userDisliked: false,
+      comments: [],
+    };
+
+    const next = {
+      ...existing,
+      likes: counts.likes ?? existing.likes,
+      dislikes: counts.dislikes ?? existing.dislikes,
+      commentsCount: counts.commentsCount ?? existing.commentsCount,
+      comments: counts.comments ?? existing.comments,
+    };
+
+    all[postId] = next;
+    save(all);
+    return next;
   },
 
   set(postId: string, data: PostInteractions): PostInteractions {
@@ -49,7 +83,7 @@ export const interactions = {
 
   toggleLike(postId: string): PostInteractions {
     const all = getAll();
-    const p = all[postId] ?? { likes: 0, dislikes: 0, userLiked: false, userDisliked: false, comments: [] };
+    const p = all[postId] ?? { likes: 0, dislikes: 0, commentsCount: 0, userLiked: false, userDisliked: false, comments: [] };
     if (p.userLiked) {
       p.likes--;
       p.userLiked = false;
@@ -68,7 +102,7 @@ export const interactions = {
 
   toggleDislike(postId: string): PostInteractions {
     const all = getAll();
-    const p = all[postId] ?? { likes: 0, dislikes: 0, userLiked: false, userDisliked: false, comments: [] };
+    const p = all[postId] ?? { likes: 0, dislikes: 0, commentsCount: 0, userLiked: false, userDisliked: false, comments: [] };
     if (p.userDisliked) {
       p.dislikes--;
       p.userDisliked = false;
@@ -87,13 +121,14 @@ export const interactions = {
 
   addComment(postId: string, author: string, text: string): PostInteractions {
     const all = getAll();
-    const p = all[postId] ?? { likes: 0, dislikes: 0, userLiked: false, userDisliked: false, comments: [] };
+    const p = all[postId] ?? { likes: 0, dislikes: 0, commentsCount: 0, userLiked: false, userDisliked: false, comments: [] };
     p.comments.push({
       id: crypto.randomUUID(),
       author,
       text,
       createdAt: new Date().toISOString(),
     });
+    p.commentsCount += 1;
     all[postId] = p;
     save(all);
     return p;

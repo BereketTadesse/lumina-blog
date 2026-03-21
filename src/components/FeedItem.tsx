@@ -1,6 +1,6 @@
 import { Post, storage } from "@/lib/storage";
 import { interactions, PostInteractions } from "@/lib/interactions";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,16 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
   );
   const [bookmarked, setBookmarked] = useState(false);
   const [reactionPending, setReactionPending] = useState(false);
+
+  useEffect(() => {
+    setData(
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+      })
+    );
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount]);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
