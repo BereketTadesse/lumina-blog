@@ -3,14 +3,15 @@ import { Navbar } from "@/components/Navbar";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { storage, Post } from "@/lib/storage";
+import { useBlogs } from "@/lib/posts-api";
 import { Search, Compass, Calendar } from "lucide-react";
 
 const Explore = () => {
   const [query, setQuery] = useState("");
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
-  const allPosts = storage.getPosts();
+  const { data: allPosts = [], isLoading, isError } = useBlogs();
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
@@ -44,7 +45,15 @@ const Explore = () => {
           />
         </div>
 
-        {filtered.length === 0 ? (
+        {isLoading ? (
+          <div className="rounded-lg border border-dashed bg-muted/50 p-12 text-center">
+            <p className="text-muted-foreground">Loading posts...</p>
+          </div>
+        ) : isError ? (
+          <div className="rounded-lg border border-dashed bg-muted/50 p-12 text-center">
+            <p className="text-muted-foreground">We couldn't load posts right now.</p>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="rounded-lg border border-dashed bg-muted/50 p-12 text-center">
             <p className="text-muted-foreground">
               {allPosts.length === 0
@@ -82,6 +91,8 @@ function ExploreCard({ post, onClick }: { post: Post; onClick: () => void }) {
   });
   const profile = storage.getUserProfile(post.authorUsername);
   const initials = post.authorUsername.slice(0, 2).toUpperCase();
+  const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
+  const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
 
   return (
     <article
@@ -112,11 +123,12 @@ function ExploreCard({ post, onClick }: { post: Post; onClick: () => void }) {
         <p className="text-sm text-muted-foreground line-clamp-2">{post.excerpt}</p>
         <div className="flex items-center gap-2 pt-1">
           <Avatar className="h-6 w-6">
+            <AvatarImage src={authorImage} alt={authorName} />
             <AvatarFallback className="bg-accent text-accent-foreground text-[9px] font-semibold">
               {initials}
             </AvatarFallback>
           </Avatar>
-          <span className="text-xs font-medium">{profile?.fullName || post.authorUsername}</span>
+          <span className="text-xs font-medium">{authorName}</span>
           <span className="text-xs text-muted-foreground flex items-center gap-1 ml-auto">
             <Calendar className="h-3 w-3" />
             {date}

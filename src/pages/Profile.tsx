@@ -41,6 +41,14 @@ const Profile = () => {
       location: form.location,
       about: form.about,
     });
+    if (user?.username) {
+      storage.setUserProfile(user.username, {
+        profileImage: profileImage || "",
+        bio,
+        fullName: form.fullName,
+        about: form.about,
+      });
+    }
     setEditing(false);
   };
 

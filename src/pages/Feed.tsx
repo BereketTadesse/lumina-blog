@@ -3,18 +3,23 @@ import { Navbar } from "@/components/Navbar";
 import { FeedItem } from "@/components/FeedItem";
 import { FeedSkeleton } from "@/components/FeedSkeleton";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
-import { storage, Post } from "@/lib/storage";
+import { Post } from "@/lib/storage";
+import { useBlogs } from "@/lib/posts-api";
 
 const BATCH_SIZE = 5;
 
 const Feed = () => {
-  const allPosts = useRef(storage.getPosts());
-  const [visible, setVisible] = useState<Post[]>(() =>
-    allPosts.current.slice(0, BATCH_SIZE)
-  );
+  const { data: posts = [], isLoading, isError } = useBlogs();
+  const allPosts = useRef<Post[]>([]);
+  const [visible, setVisible] = useState<Post[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    allPosts.current = posts;
+    setVisible(posts.slice(0, BATCH_SIZE));
+  }, [posts]);
 
   const loadMore = useCallback(() => {
     if (loading) return;
@@ -53,7 +58,11 @@ const Feed = () => {
         ref={containerRef}
         className="flex-1 snap-y snap-mandatory overflow-y-scroll"
       >
-        {visible.map((post) => (
+        {isLoading && <FeedSkeleton />}
+        {isError && (
+          <div className="p-8 text-center text-muted-foreground">We couldn't load posts right now.</div>
+        )}
+        {!isLoading && !isError && visible.map((post) => (
           <FeedItem key={post.id} post={post} onReadMore={setSelectedPost} />
         ))}
         {loading && <FeedSkeleton />}

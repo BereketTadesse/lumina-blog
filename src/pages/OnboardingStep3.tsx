@@ -8,6 +8,25 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { storage } from "@/lib/storage";
 
+const dataUrlToFile = (dataUrl: string, filename: string) => {
+  const [meta, base64] = dataUrl.split(",");
+
+  if (!meta || !base64) {
+    return null;
+  }
+
+  const mimeMatch = meta.match(/data:(.*?);base64/);
+  const mimeType = mimeMatch?.[1] || "application/octet-stream";
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return new File([bytes], filename, { type: mimeType });
+};
+
 const OnboardingStep3 = () => {
   const navigate = useNavigate();
   const user = storage.getUser();
@@ -23,37 +42,36 @@ const OnboardingStep3 = () => {
 
   const handleFinish = async () => {
     setServerError("");
-    // Gather all info from previous steps and this step
     const profilePic = storage.getProfileImage() || "";
-    // Note: If profilePic is a base64 string and your backend expects a file or URL, 
-    // you might need a different handling method (like FormData).
-    // Assuming backend accepts base64 dataUrl for now.
     const bio = storage.getBio() || "";
+    const formData = new FormData();
 
-    const payload = {
-      fullName: form.fullName,
-      bio: bio,
-      birthDate: form.birthDate,
-      location: form.location,
-      aboutMe: form.about,
-      profilePic: profilePic
-    };
+    formData.append("fullName", form.fullName);
+    formData.append("bio", bio);
+    formData.append("birthDate", form.birthDate);
+    formData.append("location", form.location);
+    formData.append("aboutMe", form.about);
+
+    if (profilePic.startsWith("data:")) {
+      const profilePicFile = dataUrlToFile(profilePic, "profile-image");
+
+      if (profilePicFile) {
+        formData.append("profilePic", profilePicFile);
+      }
+    }
 
     try {
       setLoading(true);
       const res = await fetch("https://weg-blog.onrender.com/api/users/updateProfile", {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
         credentials: "include",
-        body: JSON.stringify(payload),
+        body: formData,
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
 
       if (!res.ok) {
-        throw new Error(data.message || "Failed to update profile. Please try again.");
+        throw new Error(data?.message || "Failed to update profile. Please try again.");
       }
 
       // Save locally to keep the UI in sync
@@ -64,6 +82,14 @@ const OnboardingStep3 = () => {
         location: form.location,
         about: form.about,
       });
+      if (user?.username) {
+        storage.setUserProfile(user.username, {
+          profileImage: profilePic,
+          bio,
+          fullName: form.fullName,
+          about: form.about,
+        });
+      }
       storage.setOnboardingCompleted(true);
       navigate("/dashboard");
     } catch (err: any) {

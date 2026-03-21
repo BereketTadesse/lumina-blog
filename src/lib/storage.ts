@@ -1,4 +1,5 @@
 export interface User {
+  id?: string;
   username: string;
   email: string;
   role: string;
@@ -27,6 +28,8 @@ export interface Post {
   coverImage: string;
   tags: string[];
   authorUsername: string;
+  authorFullName?: string;
+  authorProfileImage?: string;
   createdAt: string;
 }
 

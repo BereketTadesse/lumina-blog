@@ -1,7 +1,7 @@
 import { Post, storage } from "@/lib/storage";
 import { interactions, PostInteractions } from "@/lib/interactions";
 import { useState } from "react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +32,8 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
 
   const profile = storage.getUserProfile(post.authorUsername);
   const initials = post.authorUsername.slice(0, 2).toUpperCase();
+  const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
+  const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
 
   const handleLike = () => setData(interactions.toggleLike(post.id));
 
@@ -87,14 +89,13 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
         {/* Author */}
         <div className="flex items-center gap-3 mb-6">
           <Avatar className="h-10 w-10 border-2 border-white/30">
+            <AvatarImage src={authorImage} alt={authorName} />
             <AvatarFallback className="bg-white/20 text-white text-xs font-semibold">
               {initials}
             </AvatarFallback>
           </Avatar>
           <div>
-            <p className="text-white text-sm font-medium">
-              {profile?.fullName || post.authorUsername}
-            </p>
+            <p className="text-white text-sm font-medium">{authorName}</p>
             <p className="text-white/60 text-xs">{date}</p>
           </div>
         </div>

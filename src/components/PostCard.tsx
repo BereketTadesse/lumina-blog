@@ -11,18 +11,32 @@ import {
   Bookmark,
   Plus,
   BookOpen,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 interface PostCardProps {
   post: Post;
+  onReadMore: (post: Post) => void;
+  canManage?: boolean;
+  onEdit?: (post: Post) => void;
+  onDelete?: (post: Post) => void;
+  deleting?: boolean;
 }
 
-export const PostCard = ({ post }: PostCardProps) => {
+export const PostCard = ({
+  post,
+  onReadMore,
+  canManage = false,
+  onEdit,
+  onDelete,
+  deleting = false,
+}: PostCardProps) => {
   const [data, setData] = useState<PostInteractions>(() => interactions.get(post.id));
   const [showComments, setShowComments] = useState(false);
   const [commentText, setCommentText] = useState("");
@@ -64,22 +78,51 @@ export const PostCard = ({ post }: PostCardProps) => {
   };
 
   const initials = post.authorUsername.slice(0, 2).toUpperCase();
+  const profile = storage.getUserProfile(post.authorUsername);
+  const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
+  const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
 
   return (
     <article className="group overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-white/8 dark:bg-white/[0.045] dark:shadow-[0_24px_60px_rgba(0,0,0,0.34)]">
       <div className="flex items-center gap-3 px-6 pb-4 pt-6">
         <Avatar className="h-9 w-9">
+          <AvatarImage src={authorImage} alt={authorName} />
           <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
             {initials}
           </AvatarFallback>
         </Avatar>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-card-foreground">{post.authorUsername}</p>
+          <p className="truncate text-sm font-medium text-card-foreground">{authorName}</p>
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <Calendar className="h-3 w-3" />
             {date}
           </p>
         </div>
+        {canManage && (
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-full"
+              onClick={() => onEdit?.(post)}
+            >
+              <Pencil className="mr-1.5 h-3.5 w-3.5" />
+              Edit
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              className="h-8 rounded-full"
+              onClick={() => onDelete?.(post)}
+              disabled={deleting}
+            >
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+              {deleting ? "Deleting..." : "Delete"}
+            </Button>
+          </div>
+        )}
       </div>
 
       <div className="relative w-full bg-muted">
@@ -89,15 +132,20 @@ export const PostCard = ({ post }: PostCardProps) => {
           </span>
         </div>
         <img
-          src={`https://picsum.photos/seed/${post.id}/800/400`}
+          src={post.coverImage}
           alt="Post cover"
           className="h-auto max-h-[400px] w-full object-cover"
           loading="lazy"
+          onClick={() => onReadMore(post)}
         />
         <div className="absolute bottom-5 left-5 flex flex-wrap gap-2">
-          <Button size="sm" className="h-8 border-none bg-accent text-[11px] font-bold text-accent-foreground hover:bg-accent/90">
+          <Button
+            size="sm"
+            onClick={() => onReadMore(post)}
+            className="h-8 border-none bg-accent text-[11px] font-bold text-accent-foreground hover:bg-accent/90"
+          >
             <BookOpen className="mr-1.5 h-3 w-3" />
-            Read now on D7 Blog
+            See more
           </Button>
           <Button
             variant="secondary"
@@ -119,12 +167,22 @@ export const PostCard = ({ post }: PostCardProps) => {
       </div>
 
       <div className="space-y-3 px-6 py-6">
-        <h3 className="cursor-pointer font-heading text-2xl font-bold leading-tight text-card-foreground transition-colors hover:text-primary">
+        <h3
+          onClick={() => onReadMore(post)}
+          className="cursor-pointer font-heading text-2xl font-bold leading-tight text-card-foreground transition-colors hover:text-primary"
+        >
           {post.title}
         </h3>
         <p className="line-clamp-3 text-[13px] leading-relaxed text-foreground/80">
           {post.content}
         </p>
+        <Button
+          variant="link"
+          className="h-auto px-0 text-sm font-semibold text-primary"
+          onClick={() => onReadMore(post)}
+        >
+          See more
+        </Button>
       </div>
 
       <div className="flex items-center justify-between border-t border-border/70 px-6 py-4 dark:border-white/8">

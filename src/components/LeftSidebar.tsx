@@ -1,8 +1,29 @@
 import { storage } from "@/lib/storage";
 import { LayoutDashboard } from "lucide-react";
 
-export const LeftSidebar = () => {
+interface LeftSidebarProps {
+  activeView: "all" | "mine";
+  onChangeView: (view: "all" | "mine") => void;
+}
+
+export const LeftSidebar = ({ activeView, onChangeView }: LeftSidebarProps) => {
   const user = storage.getUser();
+  const navButton = (label: string, view?: "all" | "mine") => {
+    const isActive = view ? activeView === view : false;
+
+    return (
+      <button
+        onClick={() => view && onChangeView(view)}
+        className={`w-full rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+          isActive
+            ? "bg-accent text-accent-foreground"
+            : "text-foreground hover:bg-accent/80 hover:text-accent-foreground"
+        }`}
+      >
+        {label}
+      </button>
+    );
+  };
 
   return (
     <aside className="hidden animate-fade-in space-y-5 lg:block">
@@ -21,15 +42,10 @@ export const LeftSidebar = () => {
       <div className="rounded-3xl border border-border/70 bg-card/85 p-5 shadow-sm dark:border-white/8 dark:bg-white/[0.04] dark:shadow-[0_18px_45px_rgba(0,0,0,0.32)]">
         <nav className="space-y-1">
           <div className="mb-3 px-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Manage</div>
-          <button className="w-full rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent/80 hover:text-accent-foreground">
-            My Posts
-          </button>
-          <button className="w-full rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent/80 hover:text-accent-foreground">
-            Analytics
-          </button>
-          <button className="w-full rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent/80 hover:text-accent-foreground">
-            Drafts
-          </button>
+          {navButton("All Posts", "all")}
+          {navButton("My Posts", "mine")}
+          {navButton("Analytics")}
+          {navButton("Drafts")}
         </nav>
       </div>
     </aside>

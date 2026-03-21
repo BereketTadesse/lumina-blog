@@ -3,7 +3,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { PostCard } from "@/components/PostCard";
 import { Button } from "@/components/ui/button";
-import { storage } from "@/lib/storage";
+import { useBlogs } from "@/lib/posts-api";
 import { Monitor, Zap, Users, BookOpen, ArrowRight } from "lucide-react";
 
 const features = [
@@ -36,7 +36,8 @@ const howItWorks = [
 ];
 
 const Index = () => {
-  const recentPosts = storage.getPosts().slice(0, 3);
+  const { data: posts = [] } = useBlogs();
+  const recentPosts = posts.slice(0, 3);
 
   return (
     <div className="flex min-h-screen flex-col">

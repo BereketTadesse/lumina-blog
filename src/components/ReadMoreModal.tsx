@@ -1,14 +1,14 @@
 import { Post } from "@/lib/storage";
 import { storage } from "@/lib/storage";
 import { interactions, PostInteractions } from "@/lib/interactions";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,16 +35,17 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   const [commentText, setCommentText] = useState("");
   const [bookmarked, setBookmarked] = useState(false);
 
-  // Sync interaction data when post changes
-  const currentData = post
-    ? data && data === interactions.get(post.id)
-      ? data
-      : (() => {
-          const d = interactions.get(post.id);
-          if (data !== d) setData(d);
-          return d;
-        })()
-    : null;
+  useEffect(() => {
+    if (!post) {
+      setData(null);
+      return;
+    }
+
+    setData(interactions.get(post.id));
+    setCommentText("");
+  }, [post]);
+
+  const currentData = post ? data ?? interactions.get(post.id) : null;
 
   if (!post || !currentData) return null;
 
@@ -56,6 +57,12 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
 
   const profile = storage.getUserProfile(post.authorUsername);
   const initials = post.authorUsername.slice(0, 2).toUpperCase();
+  const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
+  const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
+  const paragraphs = post.content
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
 
   const handleLike = () => setData(interactions.toggleLike(post.id));
   const handleDislike = () => setData(interactions.toggleDislike(post.id));
@@ -76,17 +83,17 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto p-0">
+      <DialogContent className="max-h-[95vh] overflow-y-auto p-0 sm:max-w-4xl">
         {post.coverImage && (
-          <div className="relative h-56 w-full overflow-hidden rounded-t-lg">
+          <div className="relative flex max-h-[70vh] min-h-[260px] w-full items-center justify-center overflow-hidden rounded-t-lg bg-muted sm:min-h-[360px]">
             <img
               src={post.coverImage}
               alt={post.title}
-              className="h-full w-full object-cover"
+              className="max-h-[70vh] w-full object-contain"
             />
           </div>
         )}
-        <div className="px-6 pt-4 pb-6 space-y-5">
+        <div className="space-y-6 px-6 pb-8 pt-5 sm:px-8">
           <DialogHeader>
             <div className="flex flex-wrap gap-1.5 mb-3">
               {post.tags.map((tag) => (
@@ -103,12 +110,13 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
           {/* Author */}
           <div className="flex items-center gap-3">
             <Avatar className="h-10 w-10">
+              <AvatarImage src={authorImage} alt={authorName} />
               <AvatarFallback className="bg-accent text-accent-foreground text-sm font-semibold">
                 {initials}
               </AvatarFallback>
             </Avatar>
             <div>
-              <p className="text-sm font-medium">{profile?.fullName || post.authorUsername}</p>
+              <p className="text-sm font-medium">{authorName}</p>
               <p className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Calendar className="h-3 w-3" />
                 {date}
@@ -117,8 +125,12 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
           </div>
 
           {/* Content */}
-          <div className="prose prose-sm max-w-none text-muted-foreground leading-relaxed whitespace-pre-line">
-            {post.content}
+          <div className="space-y-4 text-[15px] leading-8 text-foreground/85 sm:text-base">
+            {(paragraphs.length > 0 ? paragraphs : [post.content]).map((paragraph, index) => (
+              <p key={`${post.id}-paragraph-${index}`} className="whitespace-pre-wrap">
+                {paragraph}
+              </p>
+            ))}
           </div>
 
           {/* Actions */}
