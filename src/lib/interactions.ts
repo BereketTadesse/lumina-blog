@@ -12,11 +12,14 @@ export interface PostInteractions {
 export interface Comment {
   id: string;
   author: string;
+  authorUsername?: string;
   text: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 const KEY = "post_interactions";
+export const INTERACTIONS_UPDATED_EVENT = "lumina:interactions-updated";
 
 function getAll(): Record<string, PostInteractions> {
   const raw = localStorage.getItem(KEY);
@@ -25,6 +28,9 @@ function getAll(): Record<string, PostInteractions> {
 
 function save(data: Record<string, PostInteractions>) {
   localStorage.setItem(KEY, JSON.stringify(data));
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(INTERACTIONS_UPDATED_EVENT));
+  }
 }
 
 function ensure(postId: string): PostInteractions {
@@ -119,16 +125,45 @@ export const interactions = {
     return p;
   },
 
-  addComment(postId: string, author: string, text: string): PostInteractions {
+  addComment(postId: string, author: string, text: string, authorUsername?: string): PostInteractions {
     const all = getAll();
     const p = all[postId] ?? { likes: 0, dislikes: 0, commentsCount: 0, userLiked: false, userDisliked: false, comments: [] };
     p.comments.push({
       id: crypto.randomUUID(),
       author,
+      authorUsername,
       text,
       createdAt: new Date().toISOString(),
     });
     p.commentsCount += 1;
+    all[postId] = p;
+    save(all);
+    return p;
+  },
+
+  updateComment(postId: string, commentId: string, text: string): PostInteractions {
+    const all = getAll();
+    const p = all[postId] ?? { likes: 0, dislikes: 0, commentsCount: 0, userLiked: false, userDisliked: false, comments: [] };
+    p.comments = p.comments.map((comment) =>
+      comment.id === commentId
+        ? {
+            ...comment,
+            text,
+            updatedAt: new Date().toISOString(),
+          }
+        : comment
+    );
+    all[postId] = p;
+    save(all);
+    return p;
+  },
+
+  deleteComment(postId: string, commentId: string): PostInteractions {
+    const all = getAll();
+    const p = all[postId] ?? { likes: 0, dislikes: 0, commentsCount: 0, userLiked: false, userDisliked: false, comments: [] };
+    const nextComments = p.comments.filter((comment) => comment.id !== commentId);
+    p.comments = nextComments;
+    p.commentsCount = nextComments.length;
     all[postId] = p;
     save(all);
     return p;

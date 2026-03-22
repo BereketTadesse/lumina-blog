@@ -1,7 +1,6 @@
-import { Post } from "@/lib/storage";
-import { storage } from "@/lib/storage";
-import { interactions, PostInteractions } from "@/lib/interactions";
 import { useEffect, useState } from "react";
+import { Post, storage } from "@/lib/storage";
+import { INTERACTIONS_UPDATED_EVENT, interactions, PostInteractions } from "@/lib/interactions";
 import {
   Dialog,
   DialogContent,
@@ -12,6 +11,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CommentItem } from "@/components/CommentItem";
 import {
   Calendar,
   ThumbsUp,
@@ -22,8 +22,8 @@ import {
   Bookmark,
 } from "lucide-react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
-import { createBlogComment, toggleBlogLike } from "@/lib/posts-api";
+import { cn, createPostShareUrl } from "@/lib/utils";
+import { createBlogComment, deleteBlogComment, toggleBlogLike, updateBlogComment } from "@/lib/posts-api";
 
 interface Props {
   post: Post | null;
@@ -37,6 +37,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   const [bookmarked, setBookmarked] = useState(false);
   const [reactionPending, setReactionPending] = useState(false);
   const [commentPending, setCommentPending] = useState(false);
+  const [commentActionId, setCommentActionId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!post) {
@@ -52,6 +53,14 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
       })
     );
     setCommentText("");
+  }, [post]);
+
+  useEffect(() => {
+    if (!post) return;
+
+    const sync = () => setData(interactions.get(post.id));
+    window.addEventListener(INTERACTIONS_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, sync);
   }, [post]);
 
   const currentData = post ? data ?? interactions.get(post.id) : null;
@@ -112,25 +121,35 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
       setReactionPending(false);
     }
   };
+
   const handleShare = async () => {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin} — "${post.title}" by ${post.authorUsername}`);
+      await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied!");
     } catch {
       toast.error("Could not copy link");
     }
   };
+
   const handleComment = async () => {
     if (!commentText.trim()) return;
     if (commentPending) return;
 
     const user = storage.getUser();
+    const userProfile = user?.username ? storage.getUserProfile(user.username) : null;
     const nextComment = commentText.trim();
 
     try {
       setCommentPending(true);
       await createBlogComment(post.id, nextComment);
-      setData(interactions.addComment(post.id, user?.username ?? "Anonymous", nextComment));
+      setData(
+        interactions.addComment(
+          post.id,
+          userProfile?.fullName || user?.username || "Anonymous",
+          nextComment,
+          user?.username
+        )
+      );
       setCommentText("");
       toast.success("Comment posted.");
     } catch (error) {
@@ -139,6 +158,46 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
       setCommentPending(false);
     }
   };
+
+  const handleCommentSave = async (commentId: string, text: string) => {
+    const previous = interactions.get(post.id);
+
+    try {
+      setCommentActionId(commentId);
+      setData(interactions.updateComment(post.id, commentId, text));
+      await updateBlogComment(commentId, text);
+      toast.success("Comment updated.");
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setData(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update comment.");
+    } finally {
+      setCommentActionId(null);
+    }
+  };
+
+  const handleCommentDelete = async (commentId: string) => {
+    const previous = interactions.get(post.id);
+
+    try {
+      setCommentActionId(commentId);
+      setData(interactions.deleteComment(post.id, commentId));
+      await deleteBlogComment(commentId);
+      toast.success("Comment deleted.");
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setData(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to delete comment.");
+    } finally {
+      setCommentActionId(null);
+    }
+  };
+
+  const currentUsername = storage.getUser()?.username;
+  const currentUserProfile = currentUsername ? storage.getUserProfile(currentUsername) : null;
+  const currentDisplayName = currentUserProfile?.fullName || currentUsername || "Anonymous";
+  const currentAvatar = currentUserProfile?.profileImage || undefined;
+  const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -154,7 +213,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
         )}
         <div className="space-y-6 px-6 pb-8 pt-5 sm:px-8">
           <DialogHeader>
-            <div className="flex flex-wrap gap-1.5 mb-3">
+            <div className="mb-3 flex flex-wrap gap-1.5">
               {post.tags.map((tag) => (
                 <Badge key={tag} variant="secondary" className="text-xs">
                   {tag}
@@ -166,11 +225,10 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             </DialogTitle>
           </DialogHeader>
 
-          {/* Author */}
           <div className="flex items-center gap-3">
             <Avatar className="h-10 w-10">
               <AvatarImage src={authorImage} alt={authorName} />
-              <AvatarFallback className="bg-accent text-accent-foreground text-sm font-semibold">
+              <AvatarFallback className="bg-accent text-sm font-semibold text-accent-foreground">
                 {initials}
               </AvatarFallback>
             </Avatar>
@@ -183,7 +241,6 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             </div>
           </div>
 
-          {/* Content */}
           <div className="space-y-4 text-[15px] leading-8 text-foreground/85 sm:text-base">
             {(paragraphs.length > 0 ? paragraphs : [post.content]).map((paragraph, index) => (
               <p key={`${post.id}-paragraph-${index}`} className="whitespace-pre-wrap">
@@ -192,15 +249,24 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             ))}
           </div>
 
-          {/* Actions */}
-          <div className="flex items-center border-t border-b py-2 gap-1">
-            <Button variant="ghost" size="sm" onClick={handleLike} disabled={reactionPending}
-              className={cn("gap-1.5", currentData.userLiked && "text-primary font-semibold")}>
+          <div className="flex items-center gap-1 border-b border-t py-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleLike}
+              disabled={reactionPending}
+              className={cn("gap-1.5", currentData.userLiked && "font-semibold text-primary")}
+            >
               <ThumbsUp className={cn("h-4 w-4", currentData.userLiked && "fill-primary")} />
               <span className="text-xs">{currentData.likes || ""}</span>
             </Button>
-            <Button variant="ghost" size="sm" onClick={handleDislike} disabled={reactionPending}
-              className={cn("gap-1.5", currentData.userDisliked && "text-destructive font-semibold")}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleDislike}
+              disabled={reactionPending}
+              className={cn("gap-1.5", currentData.userDisliked && "font-semibold text-destructive")}
+            >
               <ThumbsDown className={cn("h-4 w-4", currentData.userDisliked && "fill-destructive")} />
               <span className="text-xs">{currentData.dislikes || ""}</span>
             </Button>
@@ -209,8 +275,12 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
               <span className="text-xs">{currentData.commentsCount}</span>
             </Button>
             <div className="ml-auto flex gap-1">
-              <Button variant="ghost" size="sm" onClick={() => setBookmarked(!bookmarked)}
-                className={cn(bookmarked && "text-primary")}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setBookmarked(!bookmarked)}
+                className={cn(bookmarked && "text-primary")}
+              >
                 <Bookmark className={cn("h-4 w-4", bookmarked && "fill-primary")} />
               </Button>
               <Button variant="ghost" size="sm" onClick={handleShare}>
@@ -219,43 +289,52 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             </div>
           </div>
 
-          {/* Comments */}
           {currentData.comments.length > 0 && (
-            <div className="space-y-3 max-h-48 overflow-y-auto">
+            <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
               {currentData.comments.map((c) => (
-                <div key={c.id} className="flex gap-2.5">
-                  <Avatar className="h-7 w-7 mt-0.5">
-                    <AvatarFallback className="bg-secondary text-secondary-foreground text-[10px] font-semibold">
-                      {c.author.slice(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xs font-medium">{c.author}</span>
-                      <span className="text-[10px] text-muted-foreground">
-                        {new Date(c.createdAt).toLocaleDateString()}
-                      </span>
-                    </div>
-                    <p className="text-sm text-muted-foreground mt-0.5">{c.text}</p>
-                  </div>
-                </div>
+                <CommentItem
+                  key={c.id}
+                  comment={c}
+                  currentUsername={currentUsername}
+                  busy={commentActionId === c.id}
+                  onSave={handleCommentSave}
+                  onDelete={handleCommentDelete}
+                />
               ))}
             </div>
           )}
 
-          <div className="flex items-center gap-2">
-            <Input
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleComment()}
-              placeholder="Write a comment..."
-              disabled={commentPending}
-              className="text-sm h-9"
-            />
-            <Button size="icon" variant="ghost" onClick={handleComment}
-              disabled={!commentText.trim() || commentPending} className="shrink-0 text-primary">
-              <Send className="h-4 w-4" />
-            </Button>
+          <div className="rounded-[24px] border border-border/70 bg-background/95 p-2 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Avatar className="h-9 w-9 border border-border/60">
+                <AvatarImage src={currentAvatar} alt={currentDisplayName} />
+                <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
+                  {currentInitials}
+                </AvatarFallback>
+              </Avatar>
+              <Input
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleComment()}
+                placeholder="Join the conversation..."
+                disabled={commentPending}
+                className="h-10 rounded-full border-none bg-muted/60 text-sm shadow-none focus-visible:ring-1"
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between px-1">
+              <p className="text-[11px] text-muted-foreground">
+                Your comments can be edited or deleted from the 3-dot menu.
+              </p>
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={handleComment}
+                disabled={!commentText.trim() || commentPending}
+                className="h-9 w-9 shrink-0 rounded-full bg-primary/10 text-primary hover:bg-primary/15"
+              >
+                <Send className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
         </div>
       </DialogContent>

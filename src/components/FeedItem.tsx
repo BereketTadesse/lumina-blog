@@ -1,6 +1,6 @@
+import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
 import { interactions, PostInteractions } from "@/lib/interactions";
-import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
+import { cn, createPostShareUrl } from "@/lib/utils";
 import { toggleBlogLike } from "@/lib/posts-api";
 
 interface Props {
@@ -20,9 +20,7 @@ interface Props {
 }
 
 export const FeedItem = ({ post, onReadMore }: Props) => {
-  const [data, setData] = useState<PostInteractions>(() =>
-    interactions.get(post.id)
-  );
+  const [data, setData] = useState<PostInteractions>(() => interactions.get(post.id));
   const [bookmarked, setBookmarked] = useState(false);
   const [reactionPending, setReactionPending] = useState(false);
 
@@ -68,9 +66,7 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
 
   const handleShare = async () => {
     try {
-      await navigator.clipboard.writeText(
-        `${window.location.origin} — "${post.title}" by ${post.authorUsername}`
-      );
+      await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied!");
     } catch {
       toast.error("Could not copy link");
@@ -78,8 +74,7 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
   };
 
   return (
-    <div className="snap-start h-screen w-full relative flex items-end">
-      {/* Cover image */}
+    <div className="relative flex h-screen w-full snap-start items-end">
       <div className="absolute inset-0">
         <img
           src={post.coverImage}
@@ -87,53 +82,46 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
           className="h-full w-full object-cover"
           loading="lazy"
         />
-        {/* Gradient overlay */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
       </div>
 
-      {/* Content overlay */}
-      <div className="relative z-10 w-full px-5 pb-10 sm:px-10 sm:pb-16 max-w-3xl">
-        {/* Tags */}
-        <div className="flex flex-wrap gap-1.5 mb-3">
+      <div className="relative z-10 w-full max-w-3xl px-5 pb-10 sm:px-10 sm:pb-16">
+        <div className="mb-3 flex flex-wrap gap-1.5">
           {post.tags.map((tag) => (
             <Badge
               key={tag}
-              className="bg-white/15 text-white border-white/20 backdrop-blur-sm text-xs hover:bg-white/25"
+              className="border-white/20 bg-white/15 text-xs text-white backdrop-blur-sm hover:bg-white/25"
             >
               {tag}
             </Badge>
           ))}
         </div>
 
-        {/* Title */}
-        <h2 className="font-heading text-2xl sm:text-4xl font-bold text-white leading-tight mb-3">
+        <h2 className="mb-3 font-heading text-2xl font-bold leading-tight text-white sm:text-4xl">
           {post.title}
         </h2>
 
-        {/* Excerpt */}
-        <p className="text-white/80 text-sm sm:text-base leading-relaxed mb-5 max-w-xl">
+        <p className="mb-5 max-w-xl text-sm leading-relaxed text-white/80 sm:text-base">
           {post.excerpt}
         </p>
 
-        {/* Author */}
-        <div className="flex items-center gap-3 mb-6">
+        <div className="mb-6 flex items-center gap-3">
           <Avatar className="h-10 w-10 border-2 border-white/30">
             <AvatarImage src={authorImage} alt={authorName} />
-            <AvatarFallback className="bg-white/20 text-white text-xs font-semibold">
+            <AvatarFallback className="bg-white/20 text-xs font-semibold text-white">
               {initials}
             </AvatarFallback>
           </Avatar>
           <div>
-            <p className="text-white text-sm font-medium">{authorName}</p>
-            <p className="text-white/60 text-xs">{date}</p>
+            <p className="text-sm font-medium text-white">{authorName}</p>
+            <p className="text-xs text-white/60">{date}</p>
           </div>
         </div>
 
-        {/* Actions */}
         <div className="flex items-center gap-2">
           <Button
             onClick={() => onReadMore(post)}
-            className="bg-white text-black hover:bg-white/90 rounded-full px-5 gap-2"
+            className="gap-2 rounded-full bg-white px-5 text-black hover:bg-white/90"
           >
             Read More
             <ArrowRight className="h-4 w-4" />
@@ -145,8 +133,8 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
             onClick={handleLike}
             disabled={reactionPending}
             className={cn(
-              "rounded-full text-white/80 hover:text-white hover:bg-white/15 disabled:pointer-events-none disabled:opacity-60",
-              data.userLiked && "text-primary bg-white/10"
+              "rounded-full text-white/80 hover:bg-white/15 hover:text-white disabled:pointer-events-none disabled:opacity-60",
+              data.userLiked && "bg-white/10 text-primary"
             )}
           >
             <ThumbsUp
@@ -159,8 +147,8 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
             size="icon"
             onClick={() => setBookmarked(!bookmarked)}
             className={cn(
-              "rounded-full text-white/80 hover:text-white hover:bg-white/15",
-              bookmarked && "text-primary bg-white/10"
+              "rounded-full text-white/80 hover:bg-white/15 hover:text-white",
+              bookmarked && "bg-white/10 text-primary"
             )}
           >
             <Bookmark
@@ -172,17 +160,16 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
             variant="ghost"
             size="icon"
             onClick={handleShare}
-            className="rounded-full text-white/80 hover:text-white hover:bg-white/15"
+            className="rounded-full text-white/80 hover:bg-white/15 hover:text-white"
           >
             <Share2 className="h-5 w-5" />
           </Button>
         </div>
       </div>
 
-      {/* Right-side like count indicator */}
       {data.likes > 0 && (
-        <div className="absolute right-5 bottom-14 sm:right-10 z-10 flex flex-col items-center gap-1">
-          <div className="text-white/70 text-xs font-medium">{data.likes}</div>
+        <div className="absolute bottom-14 right-5 z-10 flex flex-col items-center gap-1 sm:right-10">
+          <div className="text-xs font-medium text-white/70">{data.likes}</div>
           <ThumbsUp className="h-4 w-4 text-white/50" />
         </div>
       )}

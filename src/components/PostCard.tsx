@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
-import { interactions, PostInteractions } from "@/lib/interactions";
+import { INTERACTIONS_UPDATED_EVENT, interactions, PostInteractions } from "@/lib/interactions";
 import {
   Calendar,
   ThumbsUp,
@@ -17,9 +17,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { CommentItem } from "@/components/CommentItem";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
-import { createBlogComment, toggleBlogLike } from "@/lib/posts-api";
+import { cn, createPostShareUrl } from "@/lib/utils";
+import { createBlogComment, deleteBlogComment, toggleBlogLike, updateBlogComment } from "@/lib/posts-api";
 
 interface PostCardProps {
   post: Post;
@@ -43,6 +44,7 @@ export const PostCard = ({
   const [commentText, setCommentText] = useState("");
   const [reactionPending, setReactionPending] = useState(false);
   const [commentPending, setCommentPending] = useState(false);
+  const [commentActionId, setCommentActionId] = useState<string | null>(null);
 
   useEffect(() => {
     setData(
@@ -53,6 +55,12 @@ export const PostCard = ({
       })
     );
   }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount]);
+
+  useEffect(() => {
+    const sync = () => setData(interactions.get(post.id));
+    window.addEventListener(INTERACTIONS_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, sync);
+  }, [post.id]);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -101,9 +109,8 @@ export const PostCard = ({
   };
 
   const handleShare = async () => {
-    const url = window.location.origin;
     try {
-      await navigator.clipboard.writeText(`${url} - "${post.title}" by ${post.authorUsername}`);
+      await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard!");
     } catch {
       toast.error("Could not copy link");
@@ -115,13 +122,15 @@ export const PostCard = ({
     if (commentPending) return;
 
     const user = storage.getUser();
-    const author = user?.username ?? "Anonymous";
+    const profile = user?.username ? storage.getUserProfile(user.username) : null;
+    const author = profile?.fullName || user?.username || "Anonymous";
+    const authorUsername = user?.username;
     const nextComment = commentText.trim();
 
     try {
       setCommentPending(true);
       await createBlogComment(post.id, nextComment);
-      setData(interactions.addComment(post.id, author, nextComment));
+      setData(interactions.addComment(post.id, author, nextComment, authorUsername));
       setCommentText("");
       toast.success("Comment posted.");
     } catch (error) {
@@ -131,10 +140,49 @@ export const PostCard = ({
     }
   };
 
+  const handleCommentSave = async (commentId: string, text: string) => {
+    const previous = interactions.get(post.id);
+
+    try {
+      setCommentActionId(commentId);
+      setData(interactions.updateComment(post.id, commentId, text));
+      await updateBlogComment(commentId, text);
+      toast.success("Comment updated.");
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setData(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update comment.");
+    } finally {
+      setCommentActionId(null);
+    }
+  };
+
+  const handleCommentDelete = async (commentId: string) => {
+    const previous = interactions.get(post.id);
+
+    try {
+      setCommentActionId(commentId);
+      setData(interactions.deleteComment(post.id, commentId));
+      await deleteBlogComment(commentId);
+      toast.success("Comment deleted.");
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setData(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to delete comment.");
+    } finally {
+      setCommentActionId(null);
+    }
+  };
+
   const initials = post.authorUsername.slice(0, 2).toUpperCase();
   const profile = storage.getUserProfile(post.authorUsername);
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
   const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
+  const currentUsername = storage.getUser()?.username;
+  const currentUserProfile = currentUsername ? storage.getUserProfile(currentUsername) : null;
+  const currentDisplayName = currentUserProfile?.fullName || currentUsername || "Anonymous";
+  const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
+  const currentAvatar = currentUserProfile?.profileImage || undefined;
 
   return (
     <article className="group overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-white/8 dark:bg-white/[0.045] dark:shadow-[0_24px_60px_rgba(0,0,0,0.34)]">
@@ -291,46 +339,46 @@ export const PostCard = ({
       {showComments && (
         <div className="space-y-3 border-t border-border/70 bg-muted/30 px-6 py-4 dark:border-white/8 dark:bg-white/[0.03]">
           {data.comments.length > 0 && (
-            <div className="max-h-48 space-y-3 overflow-y-auto">
+            <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
               {data.comments.map((c) => (
-                <div key={c.id} className="flex gap-2.5">
-                  <Avatar className="mt-0.5 h-7 w-7">
-                    <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground">
-                      {c.author.slice(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xs font-medium text-foreground">{c.author}</span>
-                      <span className="text-[10px] text-muted-foreground">
-                        {new Date(c.createdAt).toLocaleDateString()}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-sm leading-snug text-muted-foreground">{c.text}</p>
-                  </div>
-                </div>
+                <CommentItem
+                  key={c.id}
+                  comment={c}
+                  currentUsername={currentUsername}
+                  busy={commentActionId === c.id}
+                  onSave={handleCommentSave}
+                  onDelete={handleCommentDelete}
+                />
               ))}
             </div>
           )}
 
-          <div className="flex items-center gap-2">
-            <Input
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleComment()}
-              placeholder="Write a comment..."
-              disabled={commentPending}
-              className="h-9 text-sm"
-            />
-            <Button
-              size="icon"
-              variant="ghost"
-              onClick={handleComment}
-              disabled={!commentText.trim() || commentPending}
-              className="shrink-0 text-primary hover:text-primary"
-            >
-              <Send className="h-4 w-4" />
-            </Button>
+          <div className="rounded-[24px] border border-border/70 bg-background/95 p-2 shadow-sm">
+            <div className="flex items-center gap-2">
+              <Avatar className="h-9 w-9 border border-border/60">
+                <AvatarImage src={currentAvatar} alt={currentDisplayName} />
+                <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
+                  {currentInitials}
+                </AvatarFallback>
+              </Avatar>
+              <Input
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleComment()}
+                placeholder="Reply with something thoughtful..."
+                disabled={commentPending}
+                className="h-10 rounded-full border-none bg-muted/60 text-sm shadow-none focus-visible:ring-1"
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={handleComment}
+                disabled={!commentText.trim() || commentPending}
+                className="h-9 w-9 shrink-0 rounded-full bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+              >
+                <Send className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
         </div>
       )}

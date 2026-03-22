@@ -276,8 +276,16 @@ const normalizeComment = (comment: ApiComment, index: number): Comment => {
       comment.username ||
       comment.authorName ||
       "Anonymous",
+    authorUsername:
+      authorObject?.username ||
+      userObject?.username ||
+      (typeof comment.author === "string" ? comment.author : "") ||
+      (typeof comment.user === "string" ? comment.user : "") ||
+      comment.username ||
+      "",
     text: comment.comment || comment.text || comment.content || "",
     createdAt: comment.createdAt || comment.updatedAt || new Date().toISOString(),
+    updatedAt: comment.updatedAt,
   };
 };
 
@@ -474,6 +482,19 @@ export const createBlogComment = async (postId: string, comment: string) => {
     { url, method: "POST", body: { comment } },
     { url, method: "POST", body: { text: comment } },
     { url, method: "POST", body: { content: comment } },
+  ]);
+};
+
+export const updateBlogComment = async (commentId: string, comment: string) => {
+  return runJsonMutation([
+    { url: `${COMMENTS_API_URL}/editComment/${commentId}`, method: "PUT", body: { content: comment } },
+    { url: `${COMMENTS_API_URL}/editComment/${commentId}`, method: "PATCH", body: { content: comment } },
+  ]);
+};
+
+export const deleteBlogComment = async (commentId: string) => {
+  return runPostMutation([
+    { url: `${COMMENTS_API_URL}/deleteComment/${commentId}`, method: "DELETE" },
   ]);
 };
 

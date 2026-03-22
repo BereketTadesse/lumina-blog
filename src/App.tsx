@@ -17,6 +17,7 @@ import Profile from "./pages/Profile";
 import NotFound from "./pages/NotFound";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
+import PostBySlug from "./pages/PostBySlug";
 
 const queryClient = new QueryClient();
 
@@ -39,6 +40,7 @@ const App = () => (
             <Route path="/profile" element={<RequireOnboardingComplete><Profile /></RequireOnboardingComplete>} />
             <Route path="/forgot-password" element={<RedirectIfLoggedIn><ForgotPassword /></RedirectIfLoggedIn>} />
             <Route path="/reset-password/:token" element={<RedirectIfLoggedIn><ResetPassword /></RedirectIfLoggedIn>} />
+            <Route path="/posts/:slug" element={<PostBySlug />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
