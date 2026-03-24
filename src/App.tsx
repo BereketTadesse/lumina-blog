@@ -2,6 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { AuthSessionManager } from "@/components/AuthSessionManager";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { RequireOnboarding, RequireOnboardingComplete, RedirectIfLoggedIn } from "@/components/RouteGuards";
@@ -28,8 +29,9 @@ const App = () => (
         <Toaster />
         <Sonner />
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <AuthSessionManager />
           <Routes>
-            <Route path="/" element={<Index />} />
+            <Route path="/" element={<RedirectIfLoggedIn><Index /></RedirectIfLoggedIn>} />
             <Route path="/signup" element={<RedirectIfLoggedIn><SignUp /></RedirectIfLoggedIn>} />
             <Route path="/signin" element={<RedirectIfLoggedIn><SignIn /></RedirectIfLoggedIn>} />
             <Route path="/onboarding/step-1" element={<RequireOnboarding><OnboardingStep1 /></RequireOnboarding>} />

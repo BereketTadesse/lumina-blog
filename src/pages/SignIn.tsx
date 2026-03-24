@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { storage } from "@/lib/storage";
 
 const SignIn = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -101,6 +102,11 @@ const SignIn = () => {
             <h1 className="font-heading text-3xl font-bold">Welcome back</h1>
             <p className="mt-2 text-sm text-muted-foreground">Sign in to your D7 Blog account.</p>
           </div>
+          {location.state?.reason === "session-expired" && (
+            <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              Your session expired. Please sign in again.
+            </p>
+          )}
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && <p className="text-sm text-destructive text-center">{error}</p>}
             <div className="space-y-2">
