@@ -20,6 +20,24 @@ export interface UserProfile {
   about: string;
 }
 
+interface BackendProfileDetail {
+  profilePic?: string | { secure_url?: string; url?: string } | null;
+  bio?: string | null;
+  fullName?: string | null;
+  aboutMe?: string | null;
+  location?: string | null;
+  birthDate?: string | null;
+}
+
+interface BackendUser {
+  _id?: string;
+  id?: string;
+  username?: string;
+  email?: string;
+  role?: string;
+  profileDetail?: BackendProfileDetail | null;
+}
+
 export interface Post {
   id: string;
   title: string;
@@ -46,6 +64,16 @@ const KEYS = {
   posts: "posts",
   profiles: "profiles",
 } as const;
+
+const extractImageUrl = (
+  value?: string | { secure_url?: string; url?: string } | null
+): string => {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  return value.secure_url || value.url || "";
+};
+
+const trimValue = (value?: string | null) => value?.trim() || "";
 
 export const storage = {
   getIsLoggedIn: (): boolean => localStorage.getItem(KEYS.isLoggedIn) === "true",
@@ -88,6 +116,50 @@ export const storage = {
     storage.setProfiles(all);
   },
 
+  hydrateUserFromBackend: (backendUser: BackendUser, fallbackEmail = "") => {
+    const username = trimValue(backendUser.username);
+    const fullName = trimValue(backendUser.profileDetail?.fullName);
+    const bio = trimValue(backendUser.profileDetail?.bio);
+    const about = trimValue(backendUser.profileDetail?.aboutMe);
+    const profileImage = extractImageUrl(backendUser.profileDetail?.profilePic);
+    const location = trimValue(backendUser.profileDetail?.location);
+    const birthDate = trimValue(backendUser.profileDetail?.birthDate);
+
+    storage.setUser({
+      id: backendUser._id || backendUser.id,
+      username,
+      email: trimValue(backendUser.email) || fallbackEmail,
+      role: trimValue(backendUser.role) || "user",
+    });
+
+    if (bio) {
+      storage.setBio(bio);
+    }
+
+    if (profileImage) {
+      storage.setProfileImage(profileImage);
+    }
+
+    if (fullName || location || birthDate || about) {
+      storage.setProfile({
+        fullName,
+        username,
+        birthDate,
+        location,
+        about,
+      });
+    }
+
+    if (username && (fullName || bio || about || profileImage)) {
+      storage.setUserProfile(username, {
+        profileImage,
+        bio,
+        fullName,
+        about,
+      });
+    }
+  },
+
   getPosts: (): Post[] => {
     const raw = localStorage.getItem(KEYS.posts);
     return raw ? JSON.parse(raw) : [];
@@ -101,5 +173,10 @@ export const storage = {
 
   logout: () => {
     localStorage.removeItem(KEYS.isLoggedIn);
+    localStorage.removeItem(KEYS.onboardingCompleted);
+    localStorage.removeItem(KEYS.user);
+    localStorage.removeItem(KEYS.profileImage);
+    localStorage.removeItem(KEYS.bio);
+    localStorage.removeItem(KEYS.profile);
   },
 };

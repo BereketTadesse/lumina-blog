@@ -36,7 +36,7 @@ const App = () => (
             <Route path="/onboarding/step-2" element={<RequireOnboarding><OnboardingStep2 /></RequireOnboarding>} />
             <Route path="/onboarding/step-3" element={<RequireOnboarding><OnboardingStep3 /></RequireOnboarding>} />
             <Route path="/dashboard" element={<RequireOnboardingComplete><Dashboard /></RequireOnboardingComplete>} />
-            <Route path="/explore" element={<RequireOnboardingComplete><Explore /></RequireOnboardingComplete>} />
+            <Route path="/explore" element={<Explore />} />
             <Route path="/profile" element={<RequireOnboardingComplete><Profile /></RequireOnboardingComplete>} />
             <Route path="/forgot-password" element={<RedirectIfLoggedIn><ForgotPassword /></RedirectIfLoggedIn>} />
             <Route path="/reset-password/:token" element={<RedirectIfLoggedIn><ResetPassword /></RedirectIfLoggedIn>} />

@@ -33,8 +33,13 @@ export const RequireOnboardingComplete = ({ children }: Props) => {
 };
 
 export const RedirectIfLoggedIn = ({ children }: Props) => {
-  if (storage.getIsLoggedIn() && storage.getOnboardingCompleted()) {
-    return <Navigate to="/dashboard" replace />;
+  if (storage.getIsLoggedIn()) {
+    return (
+      <Navigate
+        to={storage.getOnboardingCompleted() ? "/dashboard" : "/onboarding/step-1"}
+        replace
+      />
+    );
   }
   return <>{children}</>;
 };

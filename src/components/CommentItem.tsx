@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { CornerDownRight, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +26,10 @@ import { cn } from "@/lib/utils";
 interface CommentItemProps {
   comment: Comment;
   currentUsername?: string;
-  busy?: boolean;
+  activeCommentId?: string | null;
+  replyPending?: boolean;
+  depth?: number;
+  onReply?: (parentCommentId: string, text: string) => Promise<void> | void;
   onSave?: (commentId: string, text: string) => Promise<void> | void;
   onDelete?: (commentId: string) => Promise<void> | void;
 }
@@ -34,13 +37,20 @@ interface CommentItemProps {
 export const CommentItem = ({
   comment,
   currentUsername,
-  busy = false,
+  activeCommentId,
+  replyPending = false,
+  depth = 0,
+  onReply,
   onSave,
   onDelete,
 }: CommentItemProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(comment.text);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isReplying, setIsReplying] = useState(false);
+  const [replyDraft, setReplyDraft] = useState("");
+
+  const busy = activeCommentId === comment.id;
 
   useEffect(() => {
     setDraft(comment.text);
@@ -73,16 +83,27 @@ export const CommentItem = ({
     setIsEditing(false);
   };
 
+  const handleReply = async () => {
+    const nextValue = replyDraft.trim();
+    if (!nextValue) return;
+
+    await onReply?.(comment.id, nextValue);
+    setReplyDraft("");
+    setIsReplying(false);
+  };
+
   return (
-    <div
-      className={cn(
-        "group rounded-2xl border px-3 py-3 transition-colors",
-        isOwner
-          ? "border-primary/20 bg-primary/5 shadow-[0_10px_30px_rgba(14,165,233,0.08)]"
-          : "border-border/70 bg-background/80"
-      )}
-    >
-      <div className="flex gap-3">
+    <div className={cn("space-y-3", depth > 0 && "pl-4 sm:pl-6")}>
+      <div
+        className={cn(
+          "group rounded-2xl border px-3 py-3 transition-colors",
+          depth > 0 && "relative before:absolute before:-left-4 before:top-5 before:h-px before:w-3 before:bg-border/70 sm:before:-left-6 sm:before:w-4",
+          isOwner
+            ? "border-primary/20 bg-primary/5 shadow-[0_10px_30px_rgba(14,165,233,0.08)]"
+            : "border-border/70 bg-background/80"
+        )}
+      >
+        <div className="flex gap-3">
         <Avatar className="mt-0.5 h-8 w-8 border border-border/60">
           <AvatarImage src={profile?.profileImage} alt={displayName} />
           <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground">
@@ -140,42 +161,94 @@ export const CommentItem = ({
             )}
           </div>
 
-          {isEditing ? (
-            <div className="mt-3 space-y-3">
-              <Textarea
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                className="min-h-[96px] rounded-2xl border-border/70 bg-background/90 text-sm"
-                disabled={busy}
-              />
-              <div className="flex items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="rounded-full"
-                  onClick={() => {
-                    setDraft(comment.text);
-                    setIsEditing(false);
-                  }}
+            {isEditing ? (
+              <div className="mt-3 space-y-3">
+                <Textarea
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  className="min-h-[96px] rounded-2xl border-border/70 bg-background/90 text-sm"
                   disabled={busy}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="rounded-full px-4"
-                  onClick={handleSave}
-                  disabled={busy || !draft.trim()}
-                >
-                  Save changes
-                </Button>
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => {
+                      setDraft(comment.text);
+                      setIsEditing(false);
+                    }}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-full px-4"
+                    onClick={handleSave}
+                    disabled={busy || !draft.trim()}
+                  >
+                    Save changes
+                  </Button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground/80">{comment.text}</p>
-          )}
+            ) : (
+              <>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground/80">{comment.text}</p>
+                <div className="mt-3 flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 rounded-full px-3 text-xs text-muted-foreground hover:text-foreground"
+                    onClick={() => setIsReplying((value) => !value)}
+                    disabled={replyPending}
+                  >
+                    <CornerDownRight className="mr-1.5 h-3.5 w-3.5" />
+                    Reply
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {isReplying && !isEditing && (
+              <div className="mt-3 space-y-3 rounded-2xl border border-dashed border-border/70 bg-muted/30 p-3">
+                <Textarea
+                  value={replyDraft}
+                  onChange={(event) => setReplyDraft(event.target.value)}
+                  placeholder={`Reply to ${displayName}...`}
+                  className="min-h-[84px] rounded-2xl border-border/70 bg-background/90 text-sm"
+                  disabled={replyPending}
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => {
+                      setReplyDraft("");
+                      setIsReplying(false);
+                    }}
+                    disabled={replyPending}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-full px-4"
+                    onClick={handleReply}
+                    disabled={replyPending || !replyDraft.trim()}
+                  >
+                    {replyPending ? "Posting..." : "Post reply"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -199,6 +272,24 @@ export const CommentItem = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {(comment.replies ?? []).length > 0 && (
+        <div className="space-y-3">
+          {(comment.replies ?? []).map((reply) => (
+            <CommentItem
+              key={reply.id}
+              comment={reply}
+              currentUsername={currentUsername}
+              activeCommentId={activeCommentId}
+              replyPending={replyPending}
+              depth={depth + 1}
+              onReply={onReply}
+              onSave={onSave}
+              onDelete={onDelete}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 };

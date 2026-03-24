@@ -53,6 +53,8 @@ type ApiComment = {
   content?: string;
   createdAt?: string;
   updatedAt?: string;
+  parentCommentId?: string;
+  parentId?: string;
   user?: {
     username?: string;
     fullName?: string;
@@ -65,6 +67,8 @@ type ApiComment = {
   } | string;
   username?: string;
   authorName?: string;
+  replies?: ApiComment[];
+  children?: ApiComment[];
 };
 
 type ImageCandidate =
@@ -261,6 +265,11 @@ const extractComments = (payload: unknown): ApiComment[] => {
 const normalizeComment = (comment: ApiComment, index: number): Comment => {
   const authorObject = typeof comment.author === "object" && comment.author ? comment.author : null;
   const userObject = typeof comment.user === "object" && comment.user ? comment.user : null;
+  const repliesSource = Array.isArray(comment.replies)
+    ? comment.replies
+    : Array.isArray(comment.children)
+      ? comment.children
+      : [];
 
   return {
     id: comment._id || comment.id || `comment-${index}`,
@@ -286,7 +295,38 @@ const normalizeComment = (comment: ApiComment, index: number): Comment => {
     text: comment.comment || comment.text || comment.content || "",
     createdAt: comment.createdAt || comment.updatedAt || new Date().toISOString(),
     updatedAt: comment.updatedAt,
+    parentId: comment.parentCommentId || comment.parentId,
+    replies: repliesSource.map((reply, replyIndex) => normalizeComment(reply, replyIndex)),
   };
+};
+
+const countNormalizedComments = (comments: Comment[]): number =>
+  comments.reduce((total, comment) => total + 1 + countNormalizedComments(comment.replies ?? []), 0);
+
+const buildCommentTree = (comments: Comment[]): Comment[] => {
+  const map = new Map<string, Comment>();
+  const roots: Comment[] = [];
+
+  for (const comment of comments) {
+    map.set(comment.id, {
+      ...comment,
+      replies: [...(comment.replies ?? [])],
+    });
+  }
+
+  for (const comment of map.values()) {
+    if (comment.parentId) {
+      const parent = map.get(comment.parentId);
+      if (parent) {
+        parent.replies = [...(parent.replies ?? []), comment];
+        continue;
+      }
+    }
+
+    roots.push(comment);
+  }
+
+  return roots;
 };
 
 const parseJsonSafe = async (response: Response) => {
@@ -379,7 +419,7 @@ const runJsonMutation = async (
   throw new Error(lastMessage);
 };
 
-const fetchCommentsByPost = async (postId: string): Promise<Comment[]> => {
+export const fetchCommentsByPost = async (postId: string): Promise<Comment[]> => {
   const response = await fetch(`${COMMENTS_API_URL}/getCommentsByPost/${postId}`, {
     method: "GET",
     credentials: "include",
@@ -394,7 +434,7 @@ const fetchCommentsByPost = async (postId: string): Promise<Comment[]> => {
   }
 
   const payload = (await response.json()) as unknown;
-  return extractComments(payload).map(normalizeComment);
+  return buildCommentTree(extractComments(payload).map(normalizeComment));
 };
 
 const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
@@ -409,35 +449,15 @@ const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
 
   const payload = (await response.json()) as unknown;
   const posts = extractBlogs(payload).map(normalizeBlog);
+  posts.forEach((post) => {
+    interactions.syncCounts(post.id, {
+      likes: post.likesCount,
+      dislikes: post.dislikesCount,
+      commentsCount: post.commentsCount,
+    });
+  });
 
-  const enrichedPosts = await Promise.all(
-    posts.map(async (post) => {
-      try {
-        const comments = await fetchCommentsByPost(post.id);
-        interactions.syncCounts(post.id, {
-          likes: post.likesCount,
-          dislikes: post.dislikesCount,
-          commentsCount: comments.length,
-          comments,
-        });
-
-        return {
-          ...post,
-          commentsCount: comments.length,
-        };
-      } catch {
-        interactions.syncCounts(post.id, {
-          likes: post.likesCount,
-          dislikes: post.dislikesCount,
-          commentsCount: post.commentsCount,
-        });
-
-        return post;
-      }
-    })
-  );
-
-  return enrichedPosts;
+  return posts;
 };
 
 export const fetchBlogs = async (): Promise<Post[]> => {
@@ -482,6 +502,41 @@ export const createBlogComment = async (postId: string, comment: string) => {
     { url, method: "POST", body: { comment } },
     { url, method: "POST", body: { text: comment } },
     { url, method: "POST", body: { content: comment } },
+  ]);
+};
+
+export const createBlogCommentReply = async (postId: string, parentCommentId: string, comment: string) => {
+  return runJsonMutation([
+    {
+      url: `${COMMENTS_API_URL}/createReply/${parentCommentId}`,
+      method: "POST",
+      body: { comment },
+    },
+    {
+      url: `${COMMENTS_API_URL}/replyComment/${parentCommentId}`,
+      method: "POST",
+      body: { comment },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createComment/${postId}`,
+      method: "POST",
+      body: { comment, parentCommentId },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createComment/${postId}`,
+      method: "POST",
+      body: { text: comment, parentCommentId },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createComment/${postId}`,
+      method: "POST",
+      body: { content: comment, parentCommentId },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createComment/${postId}`,
+      method: "POST",
+      body: { comment, parentId: parentCommentId },
+    },
   ]);
 };
 

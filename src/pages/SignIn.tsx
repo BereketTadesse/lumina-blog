@@ -61,18 +61,14 @@ const SignIn = () => {
         const backendUser = meData.user;
 
         if (backendUser) {
-          storage.setUser({
-            id: backendUser._id || backendUser.id,
-            username: backendUser.username || "",
-            email: backendUser.email || email,
-            role: backendUser.role || "user",
-          });
+          storage.hydrateUserFromBackend(backendUser, email);
         }
 
         // It looks like your backend stores the extra onboarding info inside `profileDetail`
         // We check if `profileDetail` exists AND if the fields like bio or fullName are filled out
-        const hasProfileDetail = !!backendUser?.profileDetail;
-        const isComplete = hasProfileDetail && backendUser.profileDetail.fullName && backendUser.profileDetail.bio;
+        const fullName = backendUser?.profileDetail?.fullName?.trim();
+        const bio = backendUser?.profileDetail?.bio?.trim();
+        const isComplete = Boolean(fullName && bio);
 
         if (isComplete) {
           storage.setOnboardingCompleted(true);

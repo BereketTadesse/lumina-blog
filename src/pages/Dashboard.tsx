@@ -64,12 +64,16 @@ const Dashboard = () => {
 
         if (!resolvedId || cancelled) return;
 
-        storage.setUser({
-          id: resolvedId,
-          username: backendUser.username || storedUser?.username || "",
-          email: backendUser.email || storedUser?.email || "",
-          role: backendUser.role || storedUser?.role || "user",
-        });
+        storage.hydrateUserFromBackend(
+          {
+            ...backendUser,
+            _id: resolvedId,
+            username: backendUser.username || storedUser?.username || "",
+            email: backendUser.email || storedUser?.email || "",
+            role: backendUser.role || storedUser?.role || "user",
+          },
+          storedUser?.email || ""
+        );
         setUserId(resolvedId);
       } catch {
         // Keep the dashboard usable even if /me fails.

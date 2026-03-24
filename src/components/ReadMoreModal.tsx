@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
-import { INTERACTIONS_UPDATED_EVENT, interactions, PostInteractions } from "@/lib/interactions";
+import {
+  INTERACTIONS_UPDATED_EVENT,
+  interactions,
+  InteractionsUpdatedDetail,
+  PostInteractions,
+} from "@/lib/interactions";
 import {
   Dialog,
   DialogContent,
@@ -23,13 +28,23 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, createPostShareUrl } from "@/lib/utils";
-import { createBlogComment, deleteBlogComment, toggleBlogLike, updateBlogComment } from "@/lib/posts-api";
+import {
+  createBlogComment,
+  createBlogCommentReply,
+  deleteBlogComment,
+  fetchCommentsByPost,
+  toggleBlogLike,
+  updateBlogComment,
+} from "@/lib/posts-api";
 
 interface Props {
   post: Post | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
+
+const countComments = (comments: PostInteractions["comments"]): number =>
+  comments.reduce((total, comment) => total + 1 + countComments(comment.replies ?? []), 0);
 
 export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   const [data, setData] = useState<PostInteractions | null>(null);
@@ -38,13 +53,17 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   const [reactionPending, setReactionPending] = useState(false);
   const [commentPending, setCommentPending] = useState(false);
   const [commentActionId, setCommentActionId] = useState<string | null>(null);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
 
   useEffect(() => {
     if (!post) {
       setData(null);
+      setCommentsLoaded(false);
       return;
     }
 
+    setCommentsLoaded(false);
     setData(
       interactions.syncCounts(post.id, {
         likes: post.likesCount,
@@ -56,9 +75,58 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   }, [post]);
 
   useEffect(() => {
+    if (!post || !open || commentsLoaded) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadComments = async () => {
+      try {
+        setCommentsLoading(true);
+        const comments = await fetchCommentsByPost(post.id);
+
+        if (cancelled) return;
+
+        const nextData = interactions.syncCounts(post.id, {
+          likes: post.likesCount,
+          dislikes: post.dislikesCount,
+          commentsCount: countComments(comments),
+          comments,
+        });
+
+        setData(nextData);
+        setCommentsLoaded(true);
+      } catch {
+        if (!cancelled) {
+          setCommentsLoaded(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setCommentsLoading(false);
+        }
+      }
+    };
+
+    void loadComments();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [commentsLoaded, open, post]);
+
+  useEffect(() => {
     if (!post) return;
 
-    const sync = () => setData(interactions.get(post.id));
+    const sync = (event: Event) => {
+      const detail = (event as CustomEvent<InteractionsUpdatedDetail>).detail;
+      if (detail?.postId && detail.postId !== post.id) {
+        return;
+      }
+
+      setData(interactions.get(post.id));
+    };
+
     window.addEventListener(INTERACTIONS_UPDATED_EVENT, sync);
     return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, sync);
   }, [post]);
@@ -156,6 +224,36 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
       toast.error(error instanceof Error ? error.message : "Failed to post comment.");
     } finally {
       setCommentPending(false);
+    }
+  };
+
+  const handleCommentReply = async (parentCommentId: string, text: string) => {
+    if (!text.trim()) return;
+    if (commentPending) return;
+
+    const user = storage.getUser();
+    const userProfile = user?.username ? storage.getUserProfile(user.username) : null;
+    const nextReply = text.trim();
+
+    try {
+      setCommentPending(true);
+      setCommentActionId(parentCommentId);
+      await createBlogCommentReply(post.id, parentCommentId, nextReply);
+      setData(
+        interactions.addComment(
+          post.id,
+          userProfile?.fullName || user?.username || "Anonymous",
+          nextReply,
+          user?.username,
+          parentCommentId
+        )
+      );
+      toast.success("Reply posted.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to post reply.");
+    } finally {
+      setCommentPending(false);
+      setCommentActionId(null);
     }
   };
 
@@ -289,6 +387,10 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             </div>
           </div>
 
+          {commentsLoading && (
+            <p className="text-sm text-muted-foreground">Loading comments...</p>
+          )}
+
           {currentData.comments.length > 0 && (
             <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
               {currentData.comments.map((c) => (
@@ -296,7 +398,9 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
                   key={c.id}
                   comment={c}
                   currentUsername={currentUsername}
-                  busy={commentActionId === c.id}
+                  activeCommentId={commentActionId}
+                  replyPending={commentPending}
+                  onReply={handleCommentReply}
                   onSave={handleCommentSave}
                   onDelete={handleCommentDelete}
                 />

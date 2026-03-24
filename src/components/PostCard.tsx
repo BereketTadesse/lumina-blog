@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
-import { INTERACTIONS_UPDATED_EVENT, interactions, PostInteractions } from "@/lib/interactions";
+import {
+  INTERACTIONS_UPDATED_EVENT,
+  interactions,
+  InteractionsUpdatedDetail,
+  PostInteractions,
+} from "@/lib/interactions";
 import {
   Calendar,
   ThumbsUp,
@@ -20,7 +25,14 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { CommentItem } from "@/components/CommentItem";
 import { toast } from "sonner";
 import { cn, createPostShareUrl } from "@/lib/utils";
-import { createBlogComment, deleteBlogComment, toggleBlogLike, updateBlogComment } from "@/lib/posts-api";
+import {
+  createBlogComment,
+  createBlogCommentReply,
+  deleteBlogComment,
+  fetchCommentsByPost,
+  toggleBlogLike,
+  updateBlogComment,
+} from "@/lib/posts-api";
 
 interface PostCardProps {
   post: Post;
@@ -30,6 +42,9 @@ interface PostCardProps {
   onDelete?: (post: Post) => void;
   deleting?: boolean;
 }
+
+const countComments = (comments: PostInteractions["comments"]): number =>
+  comments.reduce((total, comment) => total + 1 + countComments(comment.replies ?? []), 0);
 
 export const PostCard = ({
   post,
@@ -45,6 +60,8 @@ export const PostCard = ({
   const [reactionPending, setReactionPending] = useState(false);
   const [commentPending, setCommentPending] = useState(false);
   const [commentActionId, setCommentActionId] = useState<string | null>(null);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
 
   useEffect(() => {
     setData(
@@ -57,10 +74,59 @@ export const PostCard = ({
   }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount]);
 
   useEffect(() => {
-    const sync = () => setData(interactions.get(post.id));
+    const sync = (event: Event) => {
+      const detail = (event as CustomEvent<InteractionsUpdatedDetail>).detail;
+      if (detail?.postId && detail.postId !== post.id) {
+        return;
+      }
+
+      setData(interactions.get(post.id));
+    };
+
     window.addEventListener(INTERACTIONS_UPDATED_EVENT, sync);
     return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, sync);
   }, [post.id]);
+
+  useEffect(() => {
+    if (!showComments || commentsLoaded) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadComments = async () => {
+      try {
+        setCommentsLoading(true);
+        const comments = await fetchCommentsByPost(post.id);
+
+        if (cancelled) return;
+
+        const nextData = interactions.syncCounts(post.id, {
+          likes: post.likesCount,
+          dislikes: post.dislikesCount,
+          commentsCount: countComments(comments),
+          comments,
+        });
+
+        setData(nextData);
+        setCommentsLoaded(true);
+      } catch {
+        if (!cancelled) {
+          setCommentsLoaded(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setCommentsLoading(false);
+        }
+      }
+    };
+
+    void loadComments();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [commentsLoaded, post.commentsCount, post.dislikesCount, post.id, post.likesCount, showComments]);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -137,6 +203,30 @@ export const PostCard = ({
       toast.error(error instanceof Error ? error.message : "Failed to post comment.");
     } finally {
       setCommentPending(false);
+    }
+  };
+
+  const handleCommentReply = async (parentCommentId: string, text: string) => {
+    if (!text.trim()) return;
+    if (commentPending) return;
+
+    const user = storage.getUser();
+    const profile = user?.username ? storage.getUserProfile(user.username) : null;
+    const author = profile?.fullName || user?.username || "Anonymous";
+    const authorUsername = user?.username;
+    const nextReply = text.trim();
+
+    try {
+      setCommentPending(true);
+      setCommentActionId(parentCommentId);
+      await createBlogCommentReply(post.id, parentCommentId, nextReply);
+      setData(interactions.addComment(post.id, author, nextReply, authorUsername, parentCommentId));
+      toast.success("Reply posted.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to post reply.");
+    } finally {
+      setCommentPending(false);
+      setCommentActionId(null);
     }
   };
 
@@ -345,12 +435,18 @@ export const PostCard = ({
                   key={c.id}
                   comment={c}
                   currentUsername={currentUsername}
-                  busy={commentActionId === c.id}
+                  activeCommentId={commentActionId}
+                  replyPending={commentPending}
+                  onReply={handleCommentReply}
                   onSave={handleCommentSave}
                   onDelete={handleCommentDelete}
                 />
               ))}
             </div>
+          )}
+
+          {commentsLoading && (
+            <p className="text-sm text-muted-foreground">Loading comments...</p>
           )}
 
           <div className="rounded-[24px] border border-border/70 bg-background/95 p-2 shadow-sm">
