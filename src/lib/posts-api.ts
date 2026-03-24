@@ -6,6 +6,7 @@ const BLOGS_API_URL = "https://weg-blog.onrender.com/api/posts/getAllBlogs";
 const USER_BLOGS_API_URL = "https://weg-blog.onrender.com/api/posts/user";
 const POSTS_API_URL = "https://weg-blog.onrender.com/api/posts";
 const COMMENTS_API_URL = "https://weg-blog.onrender.com/api/comments";
+const COMMENT_PREFETCH_CONCURRENCY = 2;
 
 type ApiAuthor = {
   username?: string;
@@ -303,14 +304,29 @@ const normalizeComment = (comment: ApiComment, index: number): Comment => {
 const countNormalizedComments = (comments: Comment[]): number =>
   comments.reduce((total, comment) => total + 1 + countNormalizedComments(comment.replies ?? []), 0);
 
+const prefetchedCommentPostIds = new Set<string>();
+const prefetchingCommentPostIds = new Set<string>();
+
+const flattenCommentTree = (comments: Comment[], parentId?: string): Comment[] =>
+  comments.flatMap((comment) => {
+    const nextComment: Comment = {
+      ...comment,
+      parentId: comment.parentId || parentId,
+      replies: [],
+    };
+
+    return [nextComment, ...flattenCommentTree(comment.replies ?? [], nextComment.id)];
+  });
+
 const buildCommentTree = (comments: Comment[]): Comment[] => {
   const map = new Map<string, Comment>();
   const roots: Comment[] = [];
+  const flatComments = flattenCommentTree(comments);
 
-  for (const comment of comments) {
+  for (const comment of flatComments) {
     map.set(comment.id, {
       ...comment,
-      replies: [...(comment.replies ?? [])],
+      replies: [],
     });
   }
 
@@ -437,6 +453,51 @@ export const fetchCommentsByPost = async (postId: string): Promise<Comment[]> =>
   return buildCommentTree(extractComments(payload).map(normalizeComment));
 };
 
+const prefetchCommentsForPosts = (posts: Post[]) => {
+  const queue = posts.filter(
+    (post) => !prefetchedCommentPostIds.has(post.id) && !prefetchingCommentPostIds.has(post.id)
+  );
+
+  if (queue.length === 0) {
+    return;
+  }
+
+  queue.forEach((post) => prefetchingCommentPostIds.add(post.id));
+
+  const worker = async () => {
+    while (queue.length > 0) {
+      const post = queue.shift();
+
+      if (!post) {
+        return;
+      }
+
+      try {
+        const comments = await fetchCommentsByPost(post.id);
+        interactions.syncCounts(post.id, {
+          likes: post.likesCount,
+          dislikes: post.dislikesCount,
+          commentsCount: countNormalizedComments(comments),
+          comments,
+        });
+        prefetchedCommentPostIds.add(post.id);
+      } catch {
+        interactions.syncCounts(post.id, {
+          likes: post.likesCount,
+          dislikes: post.dislikesCount,
+          commentsCount: post.commentsCount,
+        });
+      } finally {
+        prefetchingCommentPostIds.delete(post.id);
+      }
+    }
+  };
+
+  Array.from({ length: Math.min(COMMENT_PREFETCH_CONCURRENCY, queue.length) }, () => {
+    void worker();
+  });
+};
+
 const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
   const response = await fetch(url, {
     method: "GET",
@@ -456,6 +517,8 @@ const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
       commentsCount: post.commentsCount,
     });
   });
+
+  prefetchCommentsForPosts(posts);
 
   return posts;
 };
