@@ -17,8 +17,8 @@ export const Navbar = () => {
       : "/onboarding/step-1"
     : "/";
 
-  const handleLogout = () => {
-    storage.logout();
+  const handleLogout = async () => {
+    await storage.logoutFromBackend();
     navigate("/");
     setMobileOpen(false);
   };

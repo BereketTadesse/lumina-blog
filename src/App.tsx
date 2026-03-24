@@ -13,6 +13,7 @@ import OnboardingStep1 from "./pages/OnboardingStep1";
 import OnboardingStep2 from "./pages/OnboardingStep2";
 import OnboardingStep3 from "./pages/OnboardingStep3";
 import Dashboard from "./pages/Dashboard";
+import Analytics from "./pages/Analytics";
 import Explore from "./pages/Explore";
 import Profile from "./pages/Profile";
 import NotFound from "./pages/NotFound";
@@ -38,6 +39,7 @@ const App = () => (
             <Route path="/onboarding/step-2" element={<RequireOnboarding><OnboardingStep2 /></RequireOnboarding>} />
             <Route path="/onboarding/step-3" element={<RequireOnboarding><OnboardingStep3 /></RequireOnboarding>} />
             <Route path="/dashboard" element={<RequireOnboardingComplete><Dashboard /></RequireOnboardingComplete>} />
+            <Route path="/analytics" element={<RequireOnboardingComplete><Analytics /></RequireOnboardingComplete>} />
             <Route path="/explore" element={<Explore />} />
             <Route path="/profile" element={<RequireOnboardingComplete><Profile /></RequireOnboardingComplete>} />
             <Route path="/forgot-password" element={<RedirectIfLoggedIn><ForgotPassword /></RedirectIfLoggedIn>} />

@@ -1,16 +1,45 @@
-import { useState, useRef } from "react";
-import { Navbar } from "@/components/Navbar";
+import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { storage } from "@/lib/storage";
-import { User, MapPin, Calendar, Mail, Shield, Upload } from "lucide-react";
+import { CreatePostModal } from "@/components/CreatePostModal";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { cn } from "@/lib/utils";
+import { storage, type Post } from "@/lib/storage";
+import { useBlogs } from "@/lib/posts-api";
+import {
+  Bell,
+  Calendar,
+  CircleHelp,
+  Eye,
+  Home,
+  LineChart,
+  LogOut,
+  Mail,
+  MapPin,
+  Plus,
+  Search,
+  Shield,
+  Sparkles,
+  SquarePen,
+  Upload,
+  User,
+} from "lucide-react";
+import { toast } from "sonner";
+
+const AUTHOR_SUGGESTIONS = [
+  { name: "Elena Vance", specialty: "Science Writer" },
+  { name: "Marcus Thorne", specialty: "Tech Ethics" },
+];
 
 const Profile = () => {
+  const navigate = useNavigate();
   const user = storage.getUser();
   const profile = storage.getProfile();
   const [editing, setEditing] = useState(false);
+  const [search, setSearch] = useState("");
   const [profileImage, setProfileImage] = useState(storage.getProfileImage());
   const [bio, setBio] = useState(storage.getBio());
   const [form, setForm] = useState({
@@ -19,10 +48,23 @@ const Profile = () => {
     about: profile?.about || "",
   });
   const fileRef = useRef<HTMLInputElement>(null);
+  const { data: posts = [] } = useBlogs();
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const currentDisplayName = profile?.fullName || user?.username || "Profile";
+  const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
+
+  const visiblePosts = posts.filter((post) => {
+    const query = search.trim().toLowerCase();
+    if (!query) return true;
+
+    const haystacks = [post.title, post.content, post.excerpt, post.authorUsername, ...(post.tags ?? [])];
+    return haystacks.some((value) => value.toLowerCase().includes(query));
+  });
+
+  const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (!file) return;
+
     const reader = new FileReader();
     reader.onloadend = () => {
       const url = reader.result as string;
@@ -41,6 +83,7 @@ const Profile = () => {
       location: form.location,
       about: form.about,
     });
+
     if (user?.username) {
       storage.setUserProfile(user.username, {
         profileImage: profileImage || "",
@@ -49,99 +92,473 @@ const Profile = () => {
         about: form.about,
       });
     }
+
     setEditing(false);
+    toast.success("Profile updated.");
   };
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <Navbar />
-      <div className="container max-w-2xl flex-1 py-10">
-        <h1 className="font-heading text-3xl font-bold mb-8">Profile</h1>
-
-        {/* Avatar + basic info */}
-        <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
-          <div className="relative">
-            <div className="h-24 w-24 overflow-hidden rounded-full border bg-muted">
-              {profileImage ? (
-                <img src={profileImage} alt="Profile" className="h-full w-full object-cover" />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center">
-                  <User className="h-8 w-8 text-muted-foreground" />
-                </div>
-              )}
+    <div className="min-h-screen bg-[#f6f7fb] text-slate-900 dark:bg-[#10131a] dark:text-[#e1e2eb]">
+      <header className="fixed top-0 z-50 flex h-16 w-full items-center justify-between bg-white/80 px-4 shadow-sm shadow-emerald-900/5 backdrop-blur-xl dark:bg-[#10131a]/70 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-6 lg:gap-12">
+          <div className="flex items-center gap-3">
+            <img src="/logo-white.jpg" alt="Weg Blog logo" className="h-10 w-10 rounded-full object-cover dark:hidden" />
+            <img src="/logo-dark.jpg" alt="Weg Blog logo" className="hidden h-10 w-10 rounded-full object-cover dark:block" />
+            <div>
+              <p className="font-heading text-2xl italic tracking-tight text-emerald-800 dark:text-[#4ae183]">Weg Blog</p>
+              <p className="hidden text-[11px] uppercase tracking-[0.24em] text-slate-500 dark:text-[#8e9196] sm:block">
+                {currentDisplayName}
+              </p>
             </div>
-            {editing && (
-              <>
-                <button
-                  onClick={() => fileRef.current?.click()}
-                  className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border bg-background shadow-sm hover:bg-muted transition-colors"
-                  aria-label="Upload photo"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                </button>
-                <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
-              </>
-            )}
           </div>
 
-          <div className="flex-1 text-center sm:text-left">
-            <h2 className="font-heading text-xl font-semibold">{profile?.fullName || user?.username}</h2>
-            <p className="text-sm text-muted-foreground">@{user?.username}</p>
-            <div className="mt-2 flex flex-wrap justify-center gap-3 text-xs text-muted-foreground sm:justify-start">
-              <span className="flex items-center gap-1"><Shield className="h-3 w-3" />{user?.role}</span>
-              <span className="flex items-center gap-1"><Mail className="h-3 w-3" />{user?.email}</span>
-              {profile?.location && <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{profile.location}</span>}
-              {profile?.birthDate && <span className="flex items-center gap-1"><Calendar className="h-3 w-3" />{profile.birthDate}</span>}
-            </div>
-            {bio && <p className="mt-3 text-sm text-muted-foreground">{bio}</p>}
+          <div className="relative hidden md:block">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search insights..."
+              className="w-64 rounded-full border-none bg-zinc-100/70 py-1.5 pl-10 pr-4 text-sm focus-visible:ring-1 focus-visible:ring-emerald-500/30 focus-visible:bg-white dark:bg-white/5 dark:focus-visible:bg-[#1d2026]"
+            />
           </div>
         </div>
 
-        {/* Edit section */}
-        <div className="mt-8 border-t pt-8">
-          {!editing ? (
-            <Button variant="outline" onClick={() => setEditing(true)}>Edit Profile</Button>
-          ) : (
-            <div className="space-y-4 animate-fade-in">
-              <div className="space-y-2">
-                <Label>Username</Label>
-                <Input value={user?.username || ""} disabled className="bg-muted" />
+        <div className="flex items-center gap-3 sm:gap-4">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toast.message("Notifications are not wired yet.")}
+              className="rounded-full p-2 text-slate-600 transition-colors hover:bg-emerald-50 dark:text-[#c4c6cc] dark:hover:bg-white/10"
+              aria-label="Notifications"
+            >
+              <Bell className="h-5 w-5" />
+            </button>
+            <span className="absolute right-2 top-2 h-2 w-2 rounded-full border-2 border-white bg-emerald-600 dark:border-[#10131a]" />
+          </div>
+          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => navigate("/profile")}
+            className="rounded-full transition-transform hover:scale-105"
+            aria-label="Open profile"
+          >
+            <Avatar className="h-8 w-8 border border-slate-300 dark:border-white/10">
+              <AvatarImage src={profileImage || undefined} alt={currentDisplayName} />
+              <AvatarFallback className="bg-slate-200 text-[9px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+                {currentInitials}
+              </AvatarFallback>
+            </Avatar>
+          </button>
+        </div>
+      </header>
+
+      <main className="pb-10 pt-16">
+        <div className="flex min-h-[calc(100vh-64px)]">
+          <aside className="fixed left-0 top-16 hidden h-[calc(100vh-64px)] w-64 border-r border-zinc-100 bg-zinc-50 lg:flex lg:flex-col dark:border-white/5 dark:bg-[#11141b]">
+            <div className="p-6">
+              <div className="mb-8">
+                <h2 className="font-heading text-xl text-zinc-900 dark:text-[#e1e2eb]">The Archive</h2>
+                <p className="text-xs font-medium uppercase tracking-[0.24em] text-zinc-500 dark:text-[#8e9196]">
+                  Weg Workspace
+                </p>
               </div>
-              <div className="space-y-2">
-                <Label>Email</Label>
-                <Input value={user?.email || ""} disabled className="bg-muted" />
-              </div>
-              <div className="space-y-2">
-                <Label>Role</Label>
-                <Input value={user?.role || ""} disabled className="bg-muted" />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-fullName">Full Name</Label>
-                <Input id="edit-fullName" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-bio">Bio</Label>
-                <Textarea id="edit-bio" value={bio} onChange={(e) => setBio(e.target.value.slice(0, 160))} maxLength={160} rows={3} />
-                <p className="text-right text-xs text-muted-foreground">{bio.length}/160</p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-location">Location</Label>
-                <Input id="edit-location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-about">About Me</Label>
-                <Textarea id="edit-about" value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} rows={4} />
-              </div>
-              <div className="flex gap-2">
-                <Button onClick={handleSave}>Save Changes</Button>
-                <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+              <CreatePostModal
+                onCreated={() => {}}
+                trigger={
+                  <button
+                    type="button"
+                    className="mb-8 flex w-full items-center justify-center gap-2 rounded-md bg-gradient-to-b from-[#006d37] to-[#49e183] py-3 font-bold text-white transition-transform active:scale-95"
+                  >
+                    <Plus className="h-5 w-5" />
+                    New Story
+                  </button>
+                }
+              />
+              <nav className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => navigate("/dashboard")}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 font-medium text-zinc-600 transition-all hover:bg-emerald-50 hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-[#4ae183]"
+                >
+                  <Home className="h-5 w-5" />
+                  Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/dashboard")}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 font-medium text-zinc-600 transition-all hover:bg-emerald-50 hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-[#4ae183]"
+                >
+                  <SquarePen className="h-5 w-5" />
+                  Posts
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/analytics")}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 font-medium text-zinc-600 transition-all hover:bg-emerald-50 hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-[#4ae183]"
+                >
+                  <LineChart className="h-5 w-5" />
+                  Analytics
+                </button>
+              </nav>
+            </div>
+            <div className="mt-auto border-t border-zinc-100 p-6 dark:border-white/5">
+              <button
+                type="button"
+                className="flex items-center gap-3 px-4 py-2 text-sm text-zinc-600 transition-colors hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:text-[#4ae183]"
+              >
+                <CircleHelp className="h-4 w-4" />
+                Help Center
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await storage.logoutFromBackend();
+                  navigate("/");
+                }}
+                className="flex items-center gap-3 px-4 py-2 text-sm text-zinc-600 transition-colors hover:text-red-600 dark:text-[#c4c6cc] dark:hover:text-red-400"
+              >
+                <LogOut className="h-4 w-4" />
+                Log Out
+              </button>
+            </div>
+          </aside>
+
+          <section className="min-w-0 flex-1 px-4 py-12 lg:ml-64 xl:mr-80 xl:px-12">
+            <div className="mx-auto max-w-5xl space-y-8">
+              <header className="mb-2">
+                <h1 className="font-heading text-5xl font-bold tracking-tight text-slate-900 dark:text-[#e1e2eb] md:text-6xl">
+                  Profile
+                </h1>
+                <p className="mt-3 max-w-xl text-zinc-500 dark:text-[#c4c6cc]">
+                  Keep your public identity polished, update your details, and manage how readers see you across Weg Blog.
+                </p>
+              </header>
+
+              <section className="rounded-[28px] bg-white p-6 shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.22)]">
+                <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+                  <div className="relative mx-auto lg:mx-0">
+                    <div className="h-28 w-28 overflow-hidden rounded-full border border-slate-200 bg-slate-100 dark:border-white/10 dark:bg-[#191c22]">
+                      {profileImage ? (
+                        <img src={profileImage} alt="Profile" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center">
+                          <User className="h-10 w-10 text-slate-400 dark:text-[#8e9196]" />
+                        </div>
+                      )}
+                    </div>
+                    {editing && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => fileRef.current?.click()}
+                          className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full bg-[#30cf69] text-[#052b12] shadow-[0_0_18px_rgba(48,207,105,0.25)] transition-transform hover:scale-105"
+                          aria-label="Upload photo"
+                        >
+                          <Upload className="h-4 w-4" />
+                        </button>
+                        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex-1 text-center lg:text-left">
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                      <div>
+                        <h2 className="font-heading text-4xl font-bold text-slate-900 dark:text-[#e1e2eb]">
+                          {currentDisplayName}
+                        </h2>
+                        <p className="mt-1 text-sm text-slate-600 dark:text-[#c4c6cc]">@{user?.username}</p>
+                      </div>
+
+                      {!editing ? (
+                        <Button
+                          variant="outline"
+                          onClick={() => setEditing(true)}
+                          className="rounded-xl border-slate-300 bg-transparent text-slate-900 hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:text-[#e1e2eb] dark:hover:bg-white/5 dark:hover:text-white"
+                        >
+                          Edit Profile
+                        </Button>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap justify-center gap-3 text-xs text-slate-600 dark:text-[#c4c6cc] lg:justify-start">
+                      <InfoPill icon={<Shield className="h-3 w-3" />} label={user?.role || "user"} />
+                      <InfoPill icon={<Mail className="h-3 w-3" />} label={user?.email || "No email"} />
+                      {profile?.location ? <InfoPill icon={<MapPin className="h-3 w-3" />} label={profile.location} /> : null}
+                      {profile?.birthDate ? <InfoPill icon={<Calendar className="h-3 w-3" />} label={profile.birthDate} /> : null}
+                    </div>
+
+                    <p className="mt-5 max-w-2xl text-sm leading-7 text-slate-600 dark:text-[#c4c6cc]">
+                      {bio || "Add a short bio so readers and collaborators can get to know you."}
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              <section className="rounded-[28px] bg-white p-6 shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.18)]">
+                {!editing ? (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <ProfileStatCard label="Stories Published" value={`${posts.filter((post) => post.authorUsername === user?.username).length}`} />
+                    <ProfileStatCard label="Audience Reach" value={`${Math.max(posts.length * 120, 1240).toLocaleString()}`} />
+                    <ProfileStatCard label="Bio Length" value={`${bio.length}/160`} />
+                    <ProfileStatCard label="Workspace Status" value="Active" />
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Username">
+                        <Input value={user?.username || ""} disabled className="border-slate-300 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-[#10131a] dark:text-[#c4c6cc]" />
+                      </Field>
+                      <Field label="Email">
+                        <Input value={user?.email || ""} disabled className="border-slate-300 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-[#10131a] dark:text-[#c4c6cc]" />
+                      </Field>
+                    </div>
+
+                    <Field label="Role">
+                      <Input value={user?.role || ""} disabled className="border-slate-300 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-[#10131a] dark:text-[#c4c6cc]" />
+                    </Field>
+
+                    <Field label="Full Name">
+                      <Input
+                        value={form.fullName}
+                        onChange={(event) => setForm({ ...form, fullName: event.target.value })}
+                        className="border-slate-300 bg-white text-slate-900 dark:border-white/10 dark:bg-[#10131a] dark:text-[#e1e2eb]"
+                      />
+                    </Field>
+
+                    <Field label="Bio">
+                      <Textarea
+                        value={bio}
+                        onChange={(event) => setBio(event.target.value.slice(0, 160))}
+                        maxLength={160}
+                        rows={3}
+                        className="border-slate-300 bg-white text-slate-900 dark:border-white/10 dark:bg-[#10131a] dark:text-[#e1e2eb]"
+                      />
+                      <p className="text-right text-xs text-slate-500 dark:text-[#8e9196]">{bio.length}/160</p>
+                    </Field>
+
+                    <Field label="Location">
+                      <Input
+                        value={form.location}
+                        onChange={(event) => setForm({ ...form, location: event.target.value })}
+                        className="border-slate-300 bg-white text-slate-900 dark:border-white/10 dark:bg-[#10131a] dark:text-[#e1e2eb]"
+                      />
+                    </Field>
+
+                    <Field label="About Me">
+                      <Textarea
+                        value={form.about}
+                        onChange={(event) => setForm({ ...form, about: event.target.value })}
+                        rows={5}
+                        className="border-slate-300 bg-white text-slate-900 dark:border-white/10 dark:bg-[#10131a] dark:text-[#e1e2eb]"
+                      />
+                    </Field>
+
+                    <div className="flex flex-wrap gap-3">
+                      <Button onClick={handleSave} className="rounded-xl bg-[#30cf69] text-[#052b12] hover:bg-[#4ae183]">
+                        Save Changes
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        onClick={() => setEditing(false)}
+                        className="rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-white"
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
+          </section>
+
+          <aside className="fixed right-0 top-16 hidden h-[calc(100vh-64px)] w-80 overflow-y-auto border-l border-zinc-100 bg-white p-8 xl:block dark:border-white/5 dark:bg-[#0f1319]">
+            <h3 className="mb-8 font-heading text-2xl font-bold">Trending Today</h3>
+            <div className="space-y-10">
+              {visiblePosts.slice(0, 3).map((post) => (
+                <TrendingPostItem key={`trend-${post.id}`} post={post} />
+              ))}
+              {visiblePosts.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-zinc-200 bg-slate-50 p-4 text-sm text-zinc-500 dark:border-white/10 dark:bg-[#151922] dark:text-[#c4c6cc]">
+                  No trending stories match your search.
+                </div>
+              ) : null}
+            </div>
+
+            <div className="relative mt-16 overflow-hidden rounded-xl bg-emerald-900 p-6">
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,#4ae183,transparent)] opacity-20" />
+              <h5 className="relative z-10 mb-2 text-xs font-bold uppercase tracking-[0.24em] text-emerald-300">
+                Premium Member
+              </h5>
+              <p className="relative z-10 mb-6 font-heading text-lg italic text-white">
+                Get the full Archive experience with ad-free browsing and exclusive deep-dives.
+              </p>
+              <button
+                type="button"
+                className="relative z-10 w-full rounded-lg bg-white py-2 text-sm font-bold text-emerald-900 transition-transform active:scale-95"
+              >
+                Upgrade Now
+              </button>
+            </div>
+
+            <div className="mt-12 space-y-4">
+              <h3 className="font-heading text-2xl font-bold">Authors to Follow</h3>
+              <div className="space-y-4">
+                {AUTHOR_SUGGESTIONS.map((author) => (
+                  <AuthorSuggestion key={author.name} name={author.name} specialty={author.specialty} />
+                ))}
               </div>
             </div>
+          </aside>
+        </div>
+      </main>
+
+      <nav className="fixed bottom-0 left-0 z-50 flex w-full items-center justify-around border-t border-slate-200/70 bg-white/90 px-4 py-3 shadow-[0_-10px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-[#2b3150] dark:bg-[#11141b]/95 dark:shadow-[0_-10px_30px_rgba(0,0,0,0.45)] lg:hidden">
+        <button
+          type="button"
+          onClick={() => navigate("/dashboard")}
+          className="flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500 transition-all hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
+        >
+          <Home className="mb-1.5 h-[18px] w-[18px]" />
+          Dashboard
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate("/dashboard")}
+          className="flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500 transition-all hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
+        >
+          <SquarePen className="mb-1.5 h-[18px] w-[18px]" />
+          Posts
+        </button>
+
+        <div className="relative -top-7">
+          <CreatePostModal
+            onCreated={() => {}}
+            trigger={
+              <button
+                type="button"
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-[#30cf69] text-[#052b12] shadow-[0_0_28px_rgba(48,207,105,0.35)] transition-transform hover:scale-105 active:scale-95"
+                aria-label="Create a post"
+              >
+                <Plus className="h-6 w-6" />
+              </button>
+            }
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => navigate("/analytics")}
+          className="flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500 transition-all hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
+        >
+          <LineChart className="mb-1.5 h-[18px] w-[18px]" />
+          Analytics
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate("/profile")}
+          className={cn(
+            "flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em]",
+            "text-[#4ae183]"
           )}
+        >
+          <Avatar className="mb-1.5 h-[22px] w-[22px] border border-white/10">
+            <AvatarImage src={profileImage || undefined} alt={currentDisplayName} />
+            <AvatarFallback className="bg-[#272a31] text-[9px] font-semibold text-[#e1e2eb]">
+              {currentInitials}
+            </AvatarFallback>
+          </Avatar>
+          Profile
+        </button>
+      </nav>
+    </div>
+  );
+};
+
+function InfoPill({ icon, label }: { icon: ReactNode; label: string }) {
+  return (
+    <span className="flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 dark:bg-[#191c22]">
+      {icon}
+      {label}
+    </span>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium text-slate-600 dark:text-[#c4c6cc]">{label}</p>
+      {children}
+    </div>
+  );
+}
+
+function ProfileStatCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-white/10 dark:bg-[#10131a]">
+      <p className="text-[11px] uppercase tracking-[0.24em] text-slate-500 dark:text-[#8e9196]">{label}</p>
+      <p className="mt-3 font-heading text-3xl font-bold text-slate-900 dark:text-[#e1e2eb]">{value}</p>
+    </div>
+  );
+}
+
+const formatCompactNumber = (value: number) => {
+  if (value >= 1000) {
+    return `${(value / 1000).toFixed(value >= 10000 ? 0 : 1)}K`;
+  }
+
+  return `${value}`;
+};
+
+function TrendingPostItem({ post }: { post: Post }) {
+  return (
+    <div className="group flex gap-4">
+      <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg">
+        <img
+          src={post.coverImage}
+          alt={post.title}
+          className="h-full w-full object-cover transition-transform group-hover:scale-110"
+          loading="lazy"
+        />
+      </div>
+      <div>
+        <h4 className="mb-2 text-sm font-bold leading-tight transition-colors group-hover:text-primary">
+          {post.title}
+        </h4>
+        <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+          <span className="flex items-center gap-1">
+            <Eye className="h-3 w-3" />
+            {formatCompactNumber(Math.max((post.likesCount ?? 0) * 7, 6200))}
+          </span>
+          <span className="flex items-center gap-1">
+            <Sparkles className="h-3 w-3" />
+            Trending
+          </span>
         </div>
       </div>
     </div>
   );
-};
+}
+
+function AuthorSuggestion({ name, specialty }: { name: string; specialty: string }) {
+  return (
+    <div className="flex items-center justify-between">
+      <div className="flex items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-200 text-xs font-bold text-zinc-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+          {name.slice(0, 2).toUpperCase()}
+        </div>
+        <div>
+          <p className="text-sm font-bold">{name}</p>
+          <p className="text-[10px] font-bold uppercase tracking-tighter text-zinc-400">{specialty}</p>
+        </div>
+      </div>
+      <button type="button" className="text-xs font-bold text-primary hover:underline">
+        Follow
+      </button>
+    </div>
+  );
+}
 
 export default Profile;

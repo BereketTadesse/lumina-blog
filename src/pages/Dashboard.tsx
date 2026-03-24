@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import { Navbar } from "@/components/Navbar";
-import { PostCard } from "@/components/PostCard";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { CreatePostModal } from "@/components/CreatePostModal";
-import { LeftSidebar } from "@/components/LeftSidebar";
-import { RightSidebar } from "@/components/RightSidebar";
-import { deleteBlogPost, useBlogs, useUserBlogs } from "@/lib/posts-api";
-import { useQueryClient } from "@tanstack/react-query";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
-import { Post, storage } from "@/lib/storage";
 import { EditPostModal } from "@/components/EditPostModal";
+import { Post, storage } from "@/lib/storage";
+import { deleteBlogPost, useBlogs, useUserBlogs } from "@/lib/posts-api";
+import { INTERACTIONS_UPDATED_EVENT, interactions } from "@/lib/interactions";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,10 +17,40 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Sparkles, Trash2 } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Input } from "@/components/ui/input";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import {
+  Bell,
+  BookOpen,
+  CircleHelp,
+  Ellipsis,
+  Eye,
+  Heart,
+  Home,
+  LineChart,
+  LogOut,
+  MessageCircle,
+  Plus,
+  Search,
+  Share2,
+  Sparkles,
+  SquarePen,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 
 const Dashboard = () => {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const storedUser = storage.getUser();
   const [view, setView] = useState<"all" | "mine">("all");
@@ -30,7 +58,11 @@ const Dashboard = () => {
   const [editingPost, setEditingPost] = useState<Post | null>(null);
   const [postToDelete, setPostToDelete] = useState<Post | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [allSearch, setAllSearch] = useState("");
+  const [mineSearch, setMineSearch] = useState("");
+  const [mineTab, setMineTab] = useState<"published" | "drafts">("published");
   const [userId, setUserId] = useState(storedUser?.id);
+  const [, setInteractionVersion] = useState(0);
   const allBlogsQuery = useBlogs();
   const myBlogsQuery = useUserBlogs(userId);
 
@@ -87,6 +119,18 @@ const Dashboard = () => {
     };
   }, [storedUser?.email, storedUser?.id, storedUser?.role, storedUser?.username]);
 
+  useEffect(() => {
+    const handleInteractionsUpdated = () => {
+      setInteractionVersion((current) => current + 1);
+    };
+
+    window.addEventListener(INTERACTIONS_UPDATED_EVENT, handleInteractionsUpdated as EventListener);
+
+    return () => {
+      window.removeEventListener(INTERACTIONS_UPDATED_EVENT, handleInteractionsUpdated as EventListener);
+    };
+  }, []);
+
   const activeQuery = view === "mine" ? myBlogsQuery : allBlogsQuery;
   const posts = activeQuery.data ?? [];
   const isLoading = activeQuery.isLoading || (view === "mine" && !userId);
@@ -96,184 +140,763 @@ const Dashboard = () => {
     queryClient.invalidateQueries({ queryKey: ["blogs"] });
   }, [queryClient]);
 
-  const handleDeletePost = useCallback(
-    async (post: Post) => {
-      setPostToDelete(post);
-    },
-    []
-  );
+  const handleDeletePost = useCallback(async (post: Post) => {
+    setPostToDelete(post);
+  }, []);
 
-  const confirmDeletePost = useCallback(
-    async () => {
-      if (!postToDelete) return;
+  const confirmDeletePost = useCallback(async () => {
+    if (!postToDelete) return;
 
-      try {
-        setDeletingId(postToDelete.id);
-        await deleteBlogPost(postToDelete.id);
-        toast.success("Post deleted successfully.");
-        if (selectedPost?.id === postToDelete.id) {
-          setSelectedPost(null);
-        }
-        setPostToDelete(null);
-        refresh();
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Failed to delete blog.";
-        toast.error(message);
-      } finally {
-        setDeletingId(null);
+    try {
+      setDeletingId(postToDelete.id);
+      await deleteBlogPost(postToDelete.id);
+      toast.success("Post deleted successfully.");
+      if (selectedPost?.id === postToDelete.id) {
+        setSelectedPost(null);
       }
-    },
-    [postToDelete, refresh, selectedPost?.id]
-  );
+      setPostToDelete(null);
+      refresh();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to delete blog.";
+      toast.error(message);
+    } finally {
+      setDeletingId(null);
+    }
+  }, [postToDelete, refresh, selectedPost?.id]);
+
+  const currentUsername = storedUser?.username || "editor";
+  const currentProfile = storedUser?.username ? storage.getUserProfile(storedUser.username) : null;
+  const currentDisplayName = currentProfile?.fullName || currentUsername;
+  const currentAvatar = currentProfile?.profileImage || storage.getProfileImage() || undefined;
+  const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
+
+  const visibleAllPosts = useMemo(() => {
+    if (view !== "all") return [];
+
+    const query = allSearch.trim().toLowerCase();
+    if (!query) return posts;
+
+    return posts.filter((post) => {
+      const haystacks = [post.title, post.content, post.excerpt, post.authorUsername, ...(post.tags ?? [])];
+      return haystacks.some((value) => value.toLowerCase().includes(query));
+    });
+  }, [allSearch, posts, view]);
+  const visibleMinePosts = useMemo(() => {
+    if (view !== "mine" || mineTab === "drafts") {
+      return [];
+    }
+
+    const query = mineSearch.trim().toLowerCase();
+    if (!query) {
+      return posts;
+    }
+
+    return posts.filter((post) => {
+      const haystacks = [post.title, post.content, post.excerpt, ...(post.tags ?? [])];
+      return haystacks.some((value) => value.toLowerCase().includes(query));
+    });
+  }, [mineSearch, mineTab, posts, view]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background dark:bg-[#0b1018] lg:h-screen lg:overflow-hidden">
-      <Navbar />
-      <main className="relative flex-1 overflow-hidden py-8 dark:bg-[radial-gradient(circle_at_top,hsl(var(--brand-glow))/0.1,transparent_26%),linear-gradient(180deg,#0b1018_0%,#0d1320_42%,#0b1018_100%)] lg:h-[calc(100vh-4rem)] lg:overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 dark:bg-[linear-gradient(90deg,transparent,rgba(22,30,46,0.22)_30%,rgba(22,30,46,0.18)_70%,transparent)]" />
-        <div className="relative h-full px-4 sm:px-6 lg:overflow-hidden lg:px-8">
-          <div className="grid grid-cols-1 gap-8 lg:h-full lg:grid-cols-12">
-
-            {/* Left Sidebar */}
-            <div className="self-start lg:col-span-3 lg:h-full">
-              <LeftSidebar activeView={view} onChangeView={setView} />
+    <div className="min-h-screen bg-[#f6f7fb] text-slate-900 dark:bg-[#10131a] dark:text-[#e1e2eb]">
+      <header className="fixed top-0 z-50 flex h-16 w-full items-center justify-between bg-white/80 px-4 shadow-sm shadow-emerald-900/5 backdrop-blur-xl dark:bg-[#10131a]/70 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-6 lg:gap-12">
+          <div className="flex items-center gap-3">
+            <img src="/logo-white.jpg" alt="Weg Blog logo" className="h-10 w-10 rounded-full object-cover dark:hidden" />
+            <img src="/logo-dark.jpg" alt="Weg Blog logo" className="hidden h-10 w-10 rounded-full object-cover dark:block" />
+            <div>
+              <p className="font-heading text-2xl italic tracking-tight text-emerald-800 dark:text-[#4ae183]">Weg Blog</p>
+              <p className="hidden text-[11px] uppercase tracking-[0.24em] text-slate-500 dark:text-[#8e9196] sm:block">{currentDisplayName}</p>
             </div>
-
-            {/* Main Feed */}
-            <div className="space-y-6 lg:col-span-6 lg:h-full lg:overflow-y-auto lg:pr-2">
-              <CreatePostModal onCreated={refresh} />
-
-              <div className="rounded-2xl border border-border/70 bg-card/70 px-5 py-4 shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
-                <h2 className="font-heading text-xl font-semibold text-foreground">
-                  {view === "mine" ? "My Posts" : "All Posts"}
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {view === "mine"
-                    ? "Showing posts created by your account."
-                    : "Showing the latest posts from the platform."}
-                </p>
-              </div>
-
-              {isLoading ? (
-                <div className="rounded-2xl border border-dashed border-border/70 bg-card/70 p-12 text-center shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
-                  <p className="text-muted-foreground">Loading posts...</p>
-                </div>
-              ) : isError ? (
-                <div className="rounded-2xl border border-dashed border-border/70 bg-card/70 p-12 text-center shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
-                  <p className="text-muted-foreground">
-                    {view === "mine"
-                      ? "We couldn't load your posts right now."
-                      : "We couldn't load posts right now."}
-                  </p>
-                </div>
-              ) : posts.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border/70 bg-card/70 p-12 text-center shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
-                  <p className="text-muted-foreground">
-                    {view === "mine"
-                      ? "You have not published any posts yet."
-                      : "No posts yet. Start the conversation!"}
-                  </p>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-6">
-                  {posts.map((post) => (
-                    <PostCard
-                      key={post.id}
-                      post={post}
-                      onReadMore={setSelectedPost}
-                      canManage={view === "mine"}
-                      onEdit={setEditingPost}
-                      onDelete={handleDeletePost}
-                      deleting={deletingId === post.id}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Right Sidebar */}
-            <div className="self-start lg:col-span-3 lg:h-full">
-              <RightSidebar />
-            </div>
-
           </div>
+
+          <div className="relative hidden md:block">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+              <Input
+                value={view === "all" ? allSearch : mineSearch}
+                onChange={(event) => (view === "all" ? setAllSearch(event.target.value) : setMineSearch(event.target.value))}
+                placeholder={view === "all" ? "Search insights..." : "Search your posts..."}
+                className="w-64 rounded-full border-none bg-zinc-100/70 py-1.5 pl-10 pr-4 text-sm focus-visible:ring-1 focus-visible:ring-emerald-500/30 focus-visible:bg-white dark:bg-white/5 dark:focus-visible:bg-[#1d2026]"
+              />
+            </div>
         </div>
 
-        <ReadMoreModal
-          post={selectedPost}
-          open={!!selectedPost}
-          onOpenChange={(open) => !open && setSelectedPost(null)}
-        />
-        <EditPostModal
-          post={editingPost}
-          open={!!editingPost}
-          onOpenChange={(open) => !open && setEditingPost(null)}
-          onSaved={refresh}
-        />
-        <AlertDialog open={!!postToDelete} onOpenChange={(open) => !open && setPostToDelete(null)}>
-          <AlertDialogContent className="overflow-hidden border-0 bg-transparent p-0 shadow-none sm:max-w-lg">
-            <div className="relative overflow-hidden rounded-[32px] border border-border/70 bg-[linear-gradient(160deg,rgba(255,255,255,0.92),rgba(248,250,252,0.98))] shadow-[0_24px_80px_rgba(15,23,42,0.18)] backdrop-blur-xl dark:border-white/10 dark:bg-[linear-gradient(160deg,rgba(15,23,38,0.96),rgba(10,16,24,0.98))] dark:shadow-[0_28px_90px_rgba(0,0,0,0.55)]">
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(239,68,68,0.16),transparent_28%),radial-gradient(circle_at_top_left,rgba(59,130,246,0.14),transparent_24%)]" />
-              <div className="relative px-7 pb-6 pt-7">
-                <AlertDialogHeader className="space-y-5 text-left">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/20 bg-[linear-gradient(135deg,rgba(239,68,68,0.18),rgba(248,113,113,0.08))] text-red-500 shadow-sm">
-                      <Trash2 className="h-6 w-6" />
-                    </div>
-                    <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-background/70 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Confirm Action
-                    </div>
-                  </div>
-                  <div className="space-y-3">
-                    <AlertDialogTitle className="font-heading text-3xl leading-tight text-foreground">
-                      Remove this story?
-                    </AlertDialogTitle>
-                    <AlertDialogDescription className="text-sm leading-7 text-muted-foreground">
-                      This post will be removed from your profile feed and readers will no longer be able to open it.
-                    </AlertDialogDescription>
-                  </div>
-                </AlertDialogHeader>
+        <div className="flex items-center gap-3 sm:gap-4">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toast.message("Notifications are not wired yet.")}
+              className="rounded-full p-2 text-slate-600 transition-colors hover:bg-emerald-50 dark:text-[#c4c6cc] dark:hover:bg-white/10"
+              aria-label="Notifications"
+            >
+              <Bell className="h-5 w-5" />
+            </button>
+            <span className="absolute right-2 top-2 h-2 w-2 rounded-full border-2 border-white bg-emerald-600 dark:border-[#10131a]" />
+          </div>
+          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => navigate("/profile")}
+            className="rounded-full transition-transform hover:scale-105"
+            aria-label="Open profile"
+          >
+            <Avatar className="h-8 w-8 border border-slate-300 dark:border-white/10">
+              <AvatarImage src={currentAvatar} alt={currentDisplayName} />
+              <AvatarFallback className="bg-slate-200 text-[9px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+                {currentInitials}
+              </AvatarFallback>
+            </Avatar>
+          </button>
+        </div>
+      </header>
 
-                {postToDelete && (
-                  <div className="mt-6 rounded-3xl border border-border/70 bg-background/80 p-5 shadow-sm dark:border-white/10 dark:bg-white/[0.04]">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
-                      Selected Post
-                    </p>
-                    <h3 className="mt-3 font-heading text-xl leading-snug text-foreground">
-                      {postToDelete.title}
-                    </h3>
-                    <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted-foreground">
-                      {postToDelete.content}
-                    </p>
-                  </div>
-                )}
-
-                <div className="mt-6 flex items-center gap-2 rounded-2xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-amber-500/15 font-semibold">
-                    !
-                  </span>
-                  This action is permanent and cannot be undone.
+      <main className="pb-10 pt-16">
+        <div className="flex min-h-[calc(100vh-64px)]">
+            <aside className="fixed left-0 top-16 hidden h-[calc(100vh-64px)] w-64 border-r border-zinc-100 bg-zinc-50 lg:flex lg:flex-col dark:border-white/5 dark:bg-[#11141b]">
+              <div className="p-6">
+                <div className="mb-8">
+                  <h2 className="font-heading text-xl text-zinc-900 dark:text-[#e1e2eb]">The Archive</h2>
+                  <p className="text-xs font-medium uppercase tracking-[0.24em] text-zinc-500 dark:text-[#8e9196]">Weg Workspace</p>
                 </div>
-
-                <AlertDialogFooter className="mt-7 sm:justify-end">
-                  <AlertDialogCancel className="rounded-2xl border-border/70 bg-background/80 px-5 hover:bg-muted/70 dark:border-white/10 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]">
-                    Keep It
-                  </AlertDialogCancel>
-                  <AlertDialogAction
-                    onClick={confirmDeletePost}
-                    className="rounded-2xl bg-[linear-gradient(135deg,#ef4444,#dc2626)] px-5 text-white shadow-[0_16px_35px_rgba(220,38,38,0.28)] hover:opacity-95 focus-visible:ring-red-500"
+                <CreatePostModal
+                  onCreated={refresh}
+                  trigger={
+                    <button type="button" className="mb-8 flex w-full items-center justify-center gap-2 rounded-md bg-gradient-to-b from-[#006d37] to-[#49e183] py-3 font-bold text-white transition-transform active:scale-95">
+                      <Plus className="h-5 w-5" />
+                      New Story
+                    </button>
+                  }
+                />
+                <nav className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setView("all")}
+                    className={cn(
+                      "flex w-full items-center gap-3 px-4 py-2.5 transition-all",
+                      view === "all"
+                        ? "rounded-md border-r-4 border-emerald-600 bg-emerald-50/60 font-bold text-emerald-800 dark:bg-white/5 dark:text-[#4ae183]"
+                        : "font-medium text-zinc-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-[#4ae183]"
+                    )}
                   >
-                    {postToDelete && deletingId === postToDelete.id ? "Removing..." : "Yes, Delete"}
-                  </AlertDialogAction>
-                </AlertDialogFooter>
+                    <Home className="h-5 w-5" />
+                    Dashboard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView("mine")}
+                    className={cn(
+                      "flex w-full items-center gap-3 px-4 py-2.5 transition-all",
+                      view === "mine"
+                        ? "rounded-md border-r-4 border-emerald-600 bg-emerald-50/60 font-bold text-emerald-800 dark:bg-white/5 dark:text-[#4ae183]"
+                        : "font-medium text-zinc-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-[#4ae183]"
+                    )}
+                  >
+                    <SquarePen className="h-5 w-5" />
+                    Posts
+                  </button>
+                  <button type="button" onClick={() => navigate("/analytics")} className="flex w-full items-center gap-3 px-4 py-2.5 font-medium text-zinc-600 transition-all hover:bg-emerald-50 hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-[#4ae183]">
+                    <LineChart className="h-5 w-5" />
+                    Analytics
+                  </button>
+                </nav>
               </div>
-            </div>
-          </AlertDialogContent>
-        </AlertDialog>
+              <div className="mt-auto border-t border-zinc-100 p-6 dark:border-white/5">
+                <button type="button" className="flex items-center gap-3 px-4 py-2 text-sm text-zinc-600 transition-colors hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:text-[#4ae183]">
+                  <CircleHelp className="h-4 w-4" />
+                  Help Center
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await storage.logoutFromBackend();
+                    navigate("/");
+                  }}
+                  className="flex items-center gap-3 px-4 py-2 text-sm text-zinc-600 transition-colors hover:text-red-600 dark:text-[#c4c6cc] dark:hover:text-red-400"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Log Out
+                </button>
+              </div>
+            </aside>
+
+            <section className="min-w-0 flex-1 px-4 py-12 lg:ml-64 xl:mr-80 xl:px-12">
+              <div className="mx-auto max-w-5xl">
+                {view === "all" ? (
+                  <>
+                    <header className="mb-16">
+                      <h1 className="mb-4 font-heading text-5xl font-bold text-slate-900 dark:text-[#e1e2eb]">Curated Insights</h1>
+                      <p className="max-w-xl text-zinc-500 dark:text-[#c4c6cc]">
+                        A selection of the most thought-provoking narratives from the Weg community, curated for clarity and depth.
+                      </p>
+                    </header>
+
+                    <div className="space-y-16">
+                      {isLoading ? (
+                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-white p-12 text-center text-zinc-500 dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                          Loading posts...
+                        </div>
+                      ) : isError ? (
+                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-white p-12 text-center text-zinc-500 dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                          We could not load posts right now.
+                        </div>
+                      ) : visibleAllPosts.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-white p-12 text-center text-zinc-500 dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                          No posts match your search.
+                        </div>
+                      ) : (
+                        <>
+                          {visibleAllPosts[0] && <FeedFeatureCard post={visibleAllPosts[0]} onOpen={setSelectedPost} />}
+                          {visibleAllPosts[1] && <FeedStandardCard post={visibleAllPosts[1]} onOpen={setSelectedPost} />}
+                          {visibleAllPosts[2] && <FeedVisualCard post={visibleAllPosts[2]} onOpen={setSelectedPost} />}
+                          {visibleAllPosts.slice(3).map((post) => (
+                            <FeedStandardCard key={post.id} post={post} onOpen={setSelectedPost} compact />
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <header className="mb-10">
+                      <h1 className="font-heading text-4xl font-bold text-slate-900 dark:text-[#e1e2eb]">My Posts</h1>
+                      <p className="mt-3 max-w-xl text-zinc-500 dark:text-[#c4c6cc]">
+                        Manage your published stories from the same workspace shell. Search, edit, and review performance without leaving the feed.
+                      </p>
+                    </header>
+
+                    <nav className="mb-8 flex w-fit gap-2 rounded-full bg-slate-200 p-1 dark:bg-[#191c22]">
+                      <button
+                        type="button"
+                        onClick={() => setMineTab("published")}
+                        className={cn(
+                          "rounded-full px-6 py-2 text-sm font-bold tracking-wide transition-all",
+                          mineTab === "published" ? "bg-[#4ae183] text-[#003919]" : "text-slate-600 hover:bg-white dark:text-[#c4c6cc] dark:hover:bg-[#1d2026]"
+                        )}
+                      >
+                        Published
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMineTab("drafts")}
+                        className={cn(
+                          "rounded-full px-6 py-2 text-sm font-bold tracking-wide transition-all",
+                          mineTab === "drafts" ? "bg-[#4ae183] text-[#003919]" : "text-slate-600 hover:bg-white dark:text-[#c4c6cc] dark:hover:bg-[#1d2026]"
+                        )}
+                      >
+                        Drafts
+                      </button>
+                    </nav>
+
+                    <section className="space-y-6">
+                      {isLoading ? (
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                          Loading posts...
+                        </div>
+                      ) : isError ? (
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                          We could not load your posts right now.
+                        </div>
+                      ) : mineTab === "drafts" ? (
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                          Drafts are not connected yet. Your published posts are ready below when you switch back.
+                        </div>
+                      ) : visibleMinePosts.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                          {posts.length === 0 ? "You have not published any posts yet." : "No posts match your search."}
+                        </div>
+                      ) : (
+                        visibleMinePosts.map((post) => (
+                          <MyPostCard
+                            key={post.id}
+                            post={post}
+                            deleting={deletingId === post.id}
+                            onOpen={setSelectedPost}
+                            onEdit={setEditingPost}
+                            onDelete={handleDeletePost}
+                          />
+                        ))
+                      )}
+                    </section>
+                  </>
+                )}
+              </div>
+            </section>
+
+            <aside className="fixed right-0 top-16 hidden h-[calc(100vh-64px)] w-80 overflow-y-auto border-l border-zinc-100 bg-white p-8 xl:block dark:border-white/5 dark:bg-[#0f1319]">
+              <h3 className="mb-8 font-heading text-2xl font-bold">Trending Today</h3>
+              <div className="space-y-10">
+                {visibleAllPosts.slice(0, 3).map((post) => (
+                  <TrendingPostItem key={`trend-${post.id}`} post={post} onOpen={setSelectedPost} />
+                ))}
+              </div>
+
+              <div className="relative mt-16 overflow-hidden rounded-xl bg-emerald-900 p-6">
+                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,#4ae183,transparent)] opacity-20" />
+                <h5 className="relative z-10 mb-2 text-xs font-bold uppercase tracking-[0.24em] text-emerald-300">Premium Member</h5>
+                <p className="relative z-10 mb-6 font-heading text-lg italic text-white">
+                  Get the full Weg experience with ad-free browsing and exclusive deep-dives.
+                </p>
+                <button type="button" className="relative z-10 w-full rounded-lg bg-white py-2 text-sm font-bold text-emerald-900 transition-transform active:scale-95">
+                  Upgrade Now
+                </button>
+              </div>
+
+              <div className="mt-12 space-y-4">
+                <h3 className="font-heading text-2xl font-bold">Authors to Follow</h3>
+                <div className="space-y-4">
+                  {AUTHOR_SUGGESTIONS.map((author) => (
+                    <AuthorSuggestion key={author.name} {...author} />
+                  ))}
+                </div>
+              </div>
+            </aside>
+          </div>
       </main>
+
+      <nav className="fixed bottom-0 left-0 z-50 flex w-full items-end justify-around border-t border-slate-200 bg-white/95 px-4 pb-4 pt-2 shadow-[0_-10px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-[#2b3150] dark:bg-[#11141b]/95 dark:shadow-[0_-10px_30px_rgba(0,0,0,0.45)] lg:hidden">
+        <button
+          type="button"
+          onClick={() => setView("all")}
+          className={cn(
+            "flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] transition-all",
+            view === "all" ? "text-[#4ae183]" : "text-slate-500 hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
+          )}
+        >
+          <Home className={cn("mb-1.5 h-[18px] w-[18px]", view === "all" && "fill-current")} />
+          Dashboard
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setView("mine")}
+          className={cn(
+            "flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] transition-all",
+            view === "mine" ? "text-[#4ae183]" : "text-slate-500 hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
+          )}
+        >
+          <SquarePen className="mb-1.5 h-[18px] w-[18px]" />
+          Posts
+        </button>
+
+        <div className="relative -top-7">
+          <CreatePostModal
+            onCreated={refresh}
+            trigger={
+              <button
+                type="button"
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-[#30cf69] text-[#052b12] shadow-[0_0_28px_rgba(48,207,105,0.35)] transition-transform hover:scale-105 active:scale-95"
+                aria-label="Create a post"
+              >
+                <Plus className="h-6 w-6" />
+              </button>
+            }
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => navigate("/analytics")}
+          className="flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500 transition-all hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
+        >
+          <LineChart className="mb-1.5 h-[18px] w-[18px]" />
+          Analytics
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate("/profile")}
+          className="flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500 transition-all hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
+        >
+          <Avatar className="mb-1.5 h-[22px] w-[22px] border border-white/10">
+            <AvatarImage src={currentAvatar} alt={currentDisplayName} />
+            <AvatarFallback className="bg-[#272a31] text-[9px] font-semibold text-[#e1e2eb]">
+              {currentInitials}
+            </AvatarFallback>
+          </Avatar>
+          Profile
+        </button>
+      </nav>
+
+      <ReadMoreModal
+        post={selectedPost}
+        open={!!selectedPost}
+        onOpenChange={(open) => !open && setSelectedPost(null)}
+      />
+
+      <EditPostModal
+        post={editingPost}
+        open={!!editingPost}
+        onOpenChange={(open) => !open && setEditingPost(null)}
+        onSaved={refresh}
+      />
+
+      <AlertDialog open={!!postToDelete} onOpenChange={(open) => !open && setPostToDelete(null)}>
+        <AlertDialogContent className="border-white/10 bg-[#191c22] text-[#e1e2eb] sm:max-w-lg">
+          <AlertDialogHeader className="space-y-4 text-left">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/10 text-red-300">
+              <Trash2 className="h-6 w-6" />
+            </div>
+            <div>
+              <AlertDialogTitle className="font-heading text-3xl leading-tight text-[#e1e2eb]">
+                Remove this story?
+              </AlertDialogTitle>
+              <AlertDialogDescription className="mt-2 text-sm leading-7 text-[#c4c6cc]">
+                This post will disappear from your dashboard and readers will no longer be able to open it.
+              </AlertDialogDescription>
+            </div>
+          </AlertDialogHeader>
+
+          {postToDelete && (
+            <div className="rounded-[20px] border border-white/8 bg-[#10131a] p-5">
+              <p className="text-[11px] uppercase tracking-[0.24em] text-[#8e9196]">Selected Post</p>
+              <h3 className="mt-3 font-heading text-xl leading-snug text-[#e1e2eb]">{postToDelete.title}</h3>
+              <p className="mt-2 line-clamp-2 text-sm leading-6 text-[#c4c6cc]">{postToDelete.content}</p>
+            </div>
+          )}
+
+          <AlertDialogFooter className="sm:justify-end">
+            <AlertDialogCancel className="rounded-2xl border-white/10 bg-transparent text-[#e1e2eb] hover:bg-white/5 hover:text-white">
+              Keep It
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDeletePost}
+              className="rounded-2xl bg-red-600 text-white hover:bg-red-500"
+            >
+              {postToDelete && deletingId === postToDelete.id ? "Removing..." : "Yes, Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
 
 export default Dashboard;
+
+const AUTHOR_SUGGESTIONS = [
+  { name: "Elena Vance", specialty: "Science Writer" },
+  { name: "Marcus Thorne", specialty: "Tech Ethics" },
+];
+
+const formatCompactNumber = (value: number) => {
+  if (value >= 1000) {
+    return `${(value / 1000).toFixed(value >= 10000 ? 0 : 1)}K`;
+  }
+
+  return `${value}`;
+};
+
+const getDisplayCommentCount = (post: Post) =>
+  Math.max(post.commentsCount ?? 0, interactions.get(post.id).commentsCount ?? 0);
+
+const getAuthorMeta = (post: Post) => {
+  const profile = storage.getUserProfile(post.authorUsername);
+  const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
+  const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
+  const initials = authorName.slice(0, 2).toUpperCase();
+
+  return { authorName, authorImage, initials };
+};
+
+function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
+  const { authorName, authorImage, initials } = getAuthorMeta(post);
+  const commentCount = getDisplayCommentCount(post);
+
+  return (
+    <article className="group overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
+      <button type="button" onClick={() => onOpen(post)} className="relative block aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]">
+        <img
+          src={post.coverImage}
+          alt={post.title}
+          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+          loading="lazy"
+        />
+        <div className="absolute bottom-5 left-5">
+          <span className="rounded-full bg-[#2fd587] px-4 py-1.5 text-xs font-bold text-white shadow-sm">
+            {post.tags[0] || "Feature"}
+          </span>
+        </div>
+      </button>
+
+      <div className="p-6">
+        <div className="mb-4 flex items-center gap-3">
+          <Avatar className="h-9 w-9 border border-zinc-200 dark:border-white/10">
+            <AvatarImage src={authorImage} alt={authorName} />
+            <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+              {initials}
+            </AvatarFallback>
+          </Avatar>
+          <div>
+            <p className="text-sm font-bold">{authorName}</p>
+            <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
+              {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
+            </p>
+          </div>
+        </div>
+
+        <button type="button" onClick={() => onOpen(post)} className="text-left">
+          <h2 className="font-heading text-[2.25rem] font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#e1e2eb]">
+            {post.title}
+          </h2>
+        </button>
+        <p className="mt-4 text-lg leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
+
+        <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-semibold text-zinc-500 dark:text-[#c4c6cc]">
+          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
+            <ThumbsUp className="h-5 w-5" />
+            {post.likesCount ?? 0} Likes
+          </button>
+          <button type="button" className="flex items-center gap-2 transition-colors hover:text-red-500">
+            <ThumbsDown className="h-5 w-5" />
+            Dislike
+          </button>
+          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
+            <MessageCircle className="h-5 w-5" />
+            {commentCount} Comments
+          </button>
+          <button type="button" className="flex items-center gap-2 transition-colors hover:text-primary">
+            <Share2 className="h-5 w-5" />
+            Share
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpen: (post: Post) => void; compact?: boolean }) {
+  const { authorName, authorImage } = getAuthorMeta(post);
+  const commentCount = getDisplayCommentCount(post);
+
+  return (
+    <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
+      <button
+        type="button"
+        onClick={() => onOpen(post)}
+        className={cn(
+          "relative block w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]",
+          compact ? "aspect-[18/9]" : "aspect-[21/9]"
+        )}
+      >
+        <img
+          src={post.coverImage}
+          alt={post.title}
+          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+          loading="lazy"
+        />
+        <div className="absolute bottom-5 left-5">
+          <span className="rounded-full bg-[#2fd587] px-4 py-1.5 text-xs font-bold text-white shadow-sm">
+            {post.tags[0] || "Editorial"}
+          </span>
+        </div>
+      </button>
+
+      <div className="p-6">
+        <div className="mb-4 flex items-center gap-3">
+          <Avatar className="h-8 w-8 border border-white dark:border-white/10">
+            <AvatarImage src={authorImage} alt={authorName} />
+            <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+              {authorName.slice(0, 2).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          <div>
+            <p className="text-sm font-bold">{authorName}</p>
+            <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
+              {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
+            </p>
+          </div>
+        </div>
+
+        <button type="button" onClick={() => onOpen(post)} className="text-left">
+          <h2 className={cn("font-heading font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#e1e2eb]", compact ? "text-[2rem]" : "text-[2.2rem]")}>
+            {post.title}
+          </h2>
+        </button>
+        <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
+
+        <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-semibold text-zinc-500 dark:text-[#c4c6cc]">
+          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
+            <ThumbsUp className="h-5 w-5" />
+            {post.likesCount ?? 0} Likes
+          </button>
+          <button type="button" className="flex items-center gap-2 transition-colors hover:text-red-500">
+            <ThumbsDown className="h-5 w-5" />
+            Dislike
+          </button>
+          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
+            <MessageCircle className="h-5 w-5" />
+            {commentCount} Comments
+          </button>
+          <button type="button" className="flex items-center gap-2 transition-colors hover:text-primary">
+            <Share2 className="h-5 w-5" />
+            Share
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
+  const commentCount = getDisplayCommentCount(post);
+
+  return (
+    <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
+      <div className="relative aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]">
+        <img src={post.coverImage} alt={post.title} className="h-full w-full object-cover grayscale transition-all duration-1000 group-hover:grayscale-0" loading="lazy" />
+        <div className="absolute inset-0 flex items-end bg-gradient-to-t from-black/40 to-transparent p-6">
+          <span className="rounded-full bg-[#2fd587] px-4 py-1.5 text-xs font-bold text-white">{post.tags[0] || "Feature"}</span>
+        </div>
+      </div>
+      <div className="p-6">
+        <button type="button" onClick={() => onOpen(post)} className="text-left">
+          <h2 className="font-heading text-[2.2rem] font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#e1e2eb]">{post.title}</h2>
+        </button>
+        <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
+        <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-semibold text-zinc-500 dark:text-[#c4c6cc]">
+          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
+            <ThumbsUp className="h-5 w-5" />
+            {post.likesCount ?? 0} Likes
+          </button>
+          <button type="button" className="flex items-center gap-2 transition-colors hover:text-red-500">
+            <ThumbsDown className="h-5 w-5" />
+            Dislike
+          </button>
+          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
+            <MessageCircle className="h-5 w-5" />
+            {commentCount} Comments
+          </button>
+          <button type="button" className="flex items-center gap-2 transition-colors hover:text-primary">
+            <Share2 className="h-5 w-5" />
+            Share
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function TrendingPostItem({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
+  return (
+    <button type="button" onClick={() => onOpen(post)} className="group flex w-full gap-4 text-left">
+      <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg">
+        <img src={post.coverImage} alt={post.title} className="h-full w-full object-cover transition-transform group-hover:scale-110" loading="lazy" />
+      </div>
+      <div>
+        <h4 className="mb-2 text-sm font-bold leading-tight transition-colors group-hover:text-primary">{post.title}</h4>
+        <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+          <span className="flex items-center gap-1">
+            <Eye className="h-3 w-3" />
+            {formatCompactNumber(Math.max((post.likesCount ?? 0) * 7, 6200))}
+          </span>
+          <span className="flex items-center gap-1">
+            <Sparkles className="h-3 w-3" />
+            Trending
+          </span>
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function AuthorSuggestion({ name, specialty }: { name: string; specialty: string }) {
+  return (
+    <div className="flex items-center justify-between">
+      <div className="flex items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-200 text-xs font-bold text-zinc-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+          {name.slice(0, 2).toUpperCase()}
+        </div>
+        <div>
+          <p className="text-sm font-bold">{name}</p>
+          <p className="text-[10px] font-bold uppercase tracking-tighter text-zinc-400">{specialty}</p>
+        </div>
+      </div>
+      <button type="button" className="text-xs font-bold text-primary hover:underline">
+        Follow
+      </button>
+    </div>
+  );
+}
+
+interface MyPostCardProps {
+  post: Post;
+  deleting: boolean;
+  onOpen: (post: Post) => void;
+  onEdit: (post: Post) => void;
+  onDelete: (post: Post) => void;
+}
+
+const MyPostCard = ({ post, deleting, onOpen, onEdit, onDelete }: MyPostCardProps) => {
+  const tag = post.tags[0] || "Post";
+  const dateLabel = new Date(post.createdAt).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  const viewEstimate = Math.max((post.commentsCount ?? 0) * 24, 124);
+  const views =
+    viewEstimate >= 1000 ? `${(viewEstimate / 1000).toFixed(viewEstimate >= 10000 ? 0 : 1)}k` : `${viewEstimate}`;
+  const likes = post.likesCount ? `${post.likesCount}` : "0";
+
+  return (
+    <article className="group flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:bg-slate-50 dark:border-transparent dark:bg-[#1d2026] dark:hover:bg-[#272a31] sm:flex-row">
+      <button type="button" onClick={() => onOpen(post)} className="h-32 w-full flex-shrink-0 overflow-hidden rounded-lg sm:w-32">
+        <img
+          src={post.coverImage}
+          alt={post.title}
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          loading="lazy"
+        />
+      </button>
+
+      <div className="flex flex-grow flex-col justify-between py-1">
+        <div>
+          <div className="mb-1 flex items-start justify-between gap-3">
+            <span className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#4ae183]">{tag}</span>
+            <span className="text-[10px] font-medium text-slate-500 dark:text-[#c4c6cc]">{dateLabel}</span>
+          </div>
+          <button type="button" onClick={() => onOpen(post)} className="text-left">
+            <h2 className="font-heading text-xl font-bold leading-tight text-slate-900 transition-colors group-hover:text-[#4ae183] dark:text-[#e1e2eb]">
+              {post.title}
+            </h2>
+          </button>
+        </div>
+
+        <div className="mt-4 flex items-center gap-6">
+          <div className="flex items-center gap-1.5">
+            <Eye className="h-4 w-4 text-slate-500 dark:text-[#8e9196]" />
+            <span className="text-xs font-medium text-slate-600 dark:text-[#c4c6cc]">{views}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Heart className="h-4 w-4 fill-current text-slate-500 dark:text-[#8e9196]" />
+            <span className="text-xs font-medium text-slate-600 dark:text-[#c4c6cc]">{likes}</span>
+          </div>
+          <div className="ml-auto">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" className="rounded-full p-1 text-slate-500 transition-colors hover:text-slate-900 dark:text-[#8e9196] dark:hover:text-[#e1e2eb]">
+                  <Ellipsis className="h-5 w-5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40 rounded-xl border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-[#191c22] dark:text-[#e1e2eb]">
+                <DropdownMenuItem onClick={() => onOpen(post)} className="rounded-lg text-xs focus:bg-slate-100 dark:focus:bg-white/10">
+                  Open
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onEdit(post)} className="rounded-lg text-xs focus:bg-slate-100 dark:focus:bg-white/10">
+                  Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => onDelete(post)}
+                  className="rounded-lg text-xs text-red-300 focus:bg-red-500/10 focus:text-red-200"
+                  disabled={deleting}
+                >
+                  {deleting ? "Deleting..." : "Delete"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+};

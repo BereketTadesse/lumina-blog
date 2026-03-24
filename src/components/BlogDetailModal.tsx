@@ -39,9 +39,11 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
     const [likes, setLikes] = useState(Math.floor(Math.random() * 500) + 100);
     const [showComments, setShowComments] = useState(false);
     const [commentText, setCommentText] = useState("");
-    const [comments, setComments] = useState([
-        { id: 1, author: "Alex River", text: "This is a fantastic breakdown! Really helped me understand the rust ecosystem.", time: "2h ago" },
-        { id: 2, author: "Sarah Chen", text: "Quality content as always. Looking forward to more.", time: "4h ago" }
+    const [replyingTo, setReplyingTo] = useState<number | null>(null);
+    const [replyText, setReplyText] = useState("");
+    const [comments, setComments] = useState<{ id: number; author: string; text: string; time: string; replies?: { id: number; author: string; text: string; time: string; }[] }[]>([
+        { id: 1, author: "Alex River", text: "This is a fantastic breakdown! Really helped me understand the rust ecosystem.", time: "2h ago", replies: [] },
+        { id: 2, author: "Sarah Chen", text: "Quality content as always. Looking forward to more.", time: "4h ago", replies: [{ id: 3, author: "You", text: "Glad you liked it!", time: "1h ago" }] }
     ]);
 
     if (!blog) return null;
@@ -73,11 +75,30 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
             id: Date.now(),
             author: "You",
             text: commentText,
-            time: "Just now"
+            time: "Just now",
+            replies: []
         };
         setComments([newComment, ...comments]);
         setCommentText("");
         toast.success("Comment posted!");
+    };
+
+    const handleAddReply = (parentId: number) => {
+        if (!replyText.trim()) return;
+        const newReply = {
+            id: Date.now(),
+            author: "You",
+            text: replyText,
+            time: "Just now"
+        };
+        setComments(comments.map(c => 
+            c.id === parentId 
+                ? { ...c, replies: [...(c.replies || []), newReply] } 
+                : c
+        ));
+        setReplyText("");
+        setReplyingTo(null);
+        toast.success("Reply posted!");
     };
 
     return (
@@ -200,36 +221,108 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
 
                     {/* Comments Section */}
                     {showComments && (
-                        <div className="pt-8 pb-12 space-y-8 animate-in fade-in slide-in-from-top-4 duration-300">
+                        <div className="pt-8 pb-12 space-y-6 animate-in fade-in slide-in-from-top-4 duration-300">
                             <div className="space-y-6">
                                 {comments.map((comment) => (
-                                    <div key={comment.id} className="flex gap-4">
-                                        <Avatar className="h-10 w-10 shrink-0">
-                                            <AvatarFallback className="bg-primary/10 text-primary font-bold">
-                                                {comment.author[0]}
-                                            </AvatarFallback>
-                                        </Avatar>
-                                        <div className="flex-1 space-y-1">
-                                            <div className="flex items-center gap-2">
-                                                <p className="text-sm font-bold">{comment.author}</p>
-                                                <p className="text-[10px] text-muted-foreground">{comment.time}</p>
+                                    <div key={comment.id} className="space-y-1 mb-4">
+                                        <div className="group relative flex gap-3 transition-colors">
+                                            <Avatar className="mt-0.5 h-8 w-8 shrink-0">
+                                                <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground border border-border/60">
+                                                    {comment.author.slice(0, 2).toUpperCase()}
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <div className="min-w-0 flex-1 relative group">
+                                                <div className="text-[14px] leading-snug break-words">
+                                                    <span className="font-bold text-foreground mr-1.5">{comment.author}</span>
+                                                    {comment.author === "You" && (
+                                                      <span className="rounded bg-primary/10 px-1 py-0.5 text-[9px] font-bold text-primary mr-1.5 align-middle">YOU</span>
+                                                    )}
+                                                    <span className="text-foreground/90 whitespace-pre-wrap">{comment.text}</span>
+                                                </div>
+                                                <div className="mt-1 flex items-center gap-4 text-[12px] font-semibold text-muted-foreground">
+                                                    <span>{comment.time}</span>
+                                                    <button onClick={() => setReplyingTo(comment.id)} className="hover:text-foreground transition-colors">Reply</button>
+                                                </div>
                                             </div>
-                                            <p className="text-sm text-foreground/80 leading-relaxed bg-muted/30 p-4 rounded-2xl rounded-tl-none">
-                                                {comment.text}
-                                            </p>
                                         </div>
+
+                                        {(comment.replies || []).length > 0 && (
+                                            <div className="mt-3 space-y-3">
+                                                {(comment.replies || []).map((reply) => (
+                                                    <div key={reply.id} className="pl-[44px] sm:pl-[52px] group relative flex gap-3 transition-colors mb-2">
+                                                        <Avatar className="mt-0.5 h-8 w-8 shrink-0">
+                                                            <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground border border-border/60">
+                                                                {reply.author.slice(0, 2).toUpperCase()}
+                                                            </AvatarFallback>
+                                                        </Avatar>
+                                                        <div className="min-w-0 flex-1 relative group">
+                                                            <div className="text-[14px] leading-snug break-words">
+                                                                <span className="font-bold text-foreground mr-1.5">{reply.author}</span>
+                                                                {reply.author === "You" && (
+                                                                  <span className="rounded bg-primary/10 px-1 py-0.5 text-[9px] font-bold text-primary mr-1.5 align-middle">YOU</span>
+                                                                )}
+                                                                <span className="text-foreground/90 whitespace-pre-wrap">{reply.text}</span>
+                                                            </div>
+                                                            <div className="mt-1 flex items-center gap-4 text-[12px] font-semibold text-muted-foreground">
+                                                                <span>{reply.time}</span>
+                                                                <button onClick={() => setReplyingTo(comment.id)} className="hover:text-foreground transition-colors">Reply</button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {replyingTo === comment.id && (
+                                            <div className="mt-2 pl-[44px] sm:pl-[52px]">
+                                                <div className="flex gap-3">
+                                                    <div className="min-w-0 flex-1">
+                                                        <textarea
+                                                            value={replyText}
+                                                            onChange={(e) => setReplyText(e.target.value)}
+                                                            placeholder={`Reply to ${comment.author}...`}
+                                                            className="w-full min-h-[50px] p-3 rounded-xl border border-border/70 bg-background/50 text-[13px] resize-none focus:outline-none focus:border-primary/50"
+                                                            autoFocus
+                                                        />
+                                                        <div className="mt-2 flex items-center justify-end gap-2">
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                className="rounded-full h-7 px-3 text-[11px]"
+                                                                onClick={() => {
+                                                                    setReplyText("");
+                                                                    setReplyingTo(null);
+                                                                }}
+                                                            >
+                                                                Cancel
+                                                            </Button>
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                className="rounded-full h-7 px-4 text-[11px] font-bold"
+                                                                onClick={() => handleAddReply(comment.id)}
+                                                                disabled={!replyText.trim()}
+                                                            >
+                                                                Reply
+                                                            </Button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 ))}
                             </div>
 
-                            <div className="flex gap-4 items-start pt-4">
-                                <Avatar className="h-10 w-10 shrink-0">
-                                    <AvatarFallback className="bg-primary text-primary-foreground font-bold">ME</AvatarFallback>
+                            <div className="flex gap-3 items-start pt-4 border-t border-border/40">
+                                <Avatar className="mt-0.5 h-8 w-8 shrink-0">
+                                    <AvatarFallback className="bg-primary text-primary-foreground font-bold text-[10px]">ME</AvatarFallback>
                                 </Avatar>
                                 <div className="flex-1 relative">
                                     <Input
-                                        placeholder="Write a comment..."
-                                        className="pr-12 py-6 rounded-2xl border-none bg-muted/50 focus-visible:ring-primary/20"
+                                        placeholder="Add a comment..."
+                                        className="pr-12 py-5 rounded-xl border-border/70 bg-background/50 text-[13px] shadow-none focus-visible:ring-1"
                                         value={commentText}
                                         onChange={(e) => setCommentText(e.target.value)}
                                         onKeyDown={(e) => e.key === "Enter" && handleAddComment()}
@@ -237,10 +330,11 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                                     <Button
                                         size="icon"
                                         variant="ghost"
-                                        className="absolute right-2 top-1/2 -translate-y-1/2 text-primary hover:text-primary/80 hover:bg-transparent"
+                                        className="absolute right-1 top-1/2 -translate-y-1/2 text-primary hover:text-primary/80 hover:bg-transparent h-8 w-8"
                                         onClick={handleAddComment}
+                                        disabled={!commentText.trim()}
                                     >
-                                        <Send className="h-5 w-5" />
+                                        <Send className="h-4 w-4" />
                                     </Button>
                                 </div>
                             </div>

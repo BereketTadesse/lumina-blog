@@ -215,7 +215,9 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
           post.id,
           userProfile?.fullName || user?.username || "Anonymous",
           nextComment,
-          user?.username
+          user?.username,
+          undefined,
+          user?.id
         )
       );
       setCommentText("");
@@ -245,7 +247,8 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
           userProfile?.fullName || user?.username || "Anonymous",
           nextReply,
           user?.username,
-          parentCommentId
+          parentCommentId,
+          user?.id
         )
       );
       toast.success("Reply posted.");
@@ -292,6 +295,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   };
 
   const currentUsername = storage.getUser()?.username;
+  const currentUserId = storage.getUser()?.id;
   const currentUserProfile = currentUsername ? storage.getUserProfile(currentUsername) : null;
   const currentDisplayName = currentUserProfile?.fullName || currentUsername || "Anonymous";
   const currentAvatar = currentUserProfile?.profileImage || undefined;
@@ -398,6 +402,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
                   key={c.id}
                   comment={c}
                   currentUsername={currentUsername}
+                  currentUserId={currentUserId}
                   activeCommentId={commentActionId}
                   replyPending={commentPending}
                   onReply={handleCommentReply}

@@ -13,16 +13,19 @@ export interface Comment {
   id: string;
   author: string;
   authorUsername?: string;
+  authorId?: string;
   text: string;
   createdAt: string;
   updatedAt?: string;
   parentId?: string;
   replies?: Comment[];
+  replyCount?: number;
 }
 
 type CommentDraft = {
   author: string;
   authorUsername?: string;
+  authorId?: string;
   text: string;
   parentId?: string;
 };
@@ -45,10 +48,11 @@ const normalizeComments = (comments: Comment[]): Comment[] =>
 const countComments = (comments: Comment[]): number =>
   comments.reduce((total, comment) => total + 1 + countComments(comment.replies ?? []), 0);
 
-const createComment = ({ author, authorUsername, text, parentId }: CommentDraft): Comment => ({
+const createComment = ({ author, authorUsername, authorId, text, parentId }: CommentDraft): Comment => ({
   id: crypto.randomUUID(),
   author,
   authorUsername,
+  authorId,
   text,
   createdAt: new Date().toISOString(),
   parentId,
@@ -249,10 +253,10 @@ export const interactions = {
     return p;
   },
 
-  addComment(postId: string, author: string, text: string, authorUsername?: string, parentId?: string): PostInteractions {
+  addComment(postId: string, author: string, text: string, authorUsername?: string, parentId?: string, authorId?: string): PostInteractions {
     const all = getAll();
     const p = all[postId] ?? createEmptyPostInteractions();
-    const nextComment = createComment({ author, authorUsername, text, parentId });
+    const nextComment = createComment({ author, authorUsername, authorId, text, parentId });
 
     if (parentId) {
       const [nextComments, replyAdded] = appendReply(p.comments, parentId, nextComment);

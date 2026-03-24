@@ -56,12 +56,20 @@ type ApiComment = {
   updatedAt?: string;
   parentCommentId?: string;
   parentId?: string;
+  parentComment?: string | { _id?: string; id?: string };
+  parent?: string | { _id?: string; id?: string };
+  replyTo?: string | { _id?: string; id?: string };
+  replyToComment?: string | { _id?: string; id?: string };
   user?: {
+    _id?: string;
+    id?: string;
     username?: string;
     fullName?: string;
     name?: string;
   } | string;
   author?: {
+    _id?: string;
+    id?: string;
     username?: string;
     fullName?: string;
     name?: string;
@@ -70,6 +78,7 @@ type ApiComment = {
   authorName?: string;
   replies?: ApiComment[];
   children?: ApiComment[];
+  replyCount?: number;
 };
 
 type ImageCandidate =
@@ -245,7 +254,7 @@ const extractComments = (payload: unknown): ApiComment[] => {
   }
 
   const data = payload as Record<string, unknown>;
-  const candidates = [data.comments, data.data, data.result, payload];
+  const candidates = [data.comments, data.replies, data.children, data.data, data.result, payload];
 
   for (const candidate of candidates) {
     if (Array.isArray(candidate)) {
@@ -256,6 +265,8 @@ const extractComments = (payload: unknown): ApiComment[] => {
       const nested = candidate as Record<string, unknown>;
 
       if (Array.isArray(nested.comments)) return nested.comments as ApiComment[];
+      if (Array.isArray(nested.replies)) return nested.replies as ApiComment[];
+      if (Array.isArray(nested.children)) return nested.children as ApiComment[];
       if (Array.isArray(nested.data)) return nested.data as ApiComment[];
     }
   }
@@ -271,6 +282,30 @@ const normalizeComment = (comment: ApiComment, index: number): Comment => {
     : Array.isArray(comment.children)
       ? comment.children
       : [];
+  const parentObjectCandidates = [
+    comment.parentComment,
+    comment.parent,
+    comment.replyTo,
+    comment.replyToComment,
+    (comment as any).reply_to,
+    (comment as any).parent_comment,
+  ];
+  const parentFromObject = parentObjectCandidates.find((value) => value && typeof value === "object") as
+    | { _id?: string; id?: string }
+    | undefined;
+
+  const parentStringCandidates = [
+    comment.parentCommentId,
+    comment.parentId,
+    (comment as any).parent_id,
+    (comment as any).parent_comment_id,
+    (comment as any).replyToId,
+    (comment as any).threadId,
+  ];
+  const parentFromString = [
+     ...parentStringCandidates,
+     ...parentObjectCandidates
+  ].find((value) => typeof value === "string") as string | undefined;
 
   return {
     id: comment._id || comment.id || `comment-${index}`,
@@ -293,11 +328,22 @@ const normalizeComment = (comment: ApiComment, index: number): Comment => {
       (typeof comment.user === "string" ? comment.user : "") ||
       comment.username ||
       "",
+    authorId:
+      authorObject?._id ||
+      authorObject?.id ||
+      userObject?._id ||
+      userObject?.id ||
+      (typeof comment.author === "string" ? comment.author : undefined) ||
+      (typeof comment.user === "string" ? comment.user : undefined),
     text: comment.comment || comment.text || comment.content || "",
     createdAt: comment.createdAt || comment.updatedAt || new Date().toISOString(),
     updatedAt: comment.updatedAt,
-    parentId: comment.parentCommentId || comment.parentId,
+    parentId:
+      parentFromString ||
+      parentFromObject?._id ||
+      parentFromObject?.id,
     replies: repliesSource.map((reply, replyIndex) => normalizeComment(reply, replyIndex)),
+    replyCount: comment.replyCount || 0,
   };
 };
 
@@ -318,7 +364,7 @@ const flattenCommentTree = (comments: Comment[], parentId?: string): Comment[] =
     return [nextComment, ...flattenCommentTree(comment.replies ?? [], nextComment.id)];
   });
 
-const buildCommentTree = (comments: Comment[]): Comment[] => {
+const buildCommentTree = (comments: Comment[], rootParentId?: string): Comment[] => {
   const map = new Map<string, Comment>();
   const roots: Comment[] = [];
   const flatComments = flattenCommentTree(comments);
@@ -335,6 +381,10 @@ const buildCommentTree = (comments: Comment[]): Comment[] => {
       const parent = map.get(comment.parentId);
       if (parent) {
         parent.replies = [...(parent.replies ?? []), comment];
+        continue;
+      }
+
+      if (rootParentId && comment.parentId !== rootParentId) {
         continue;
       }
     }
@@ -451,6 +501,23 @@ export const fetchCommentsByPost = async (postId: string): Promise<Comment[]> =>
 
   const payload = (await response.json()) as unknown;
   return buildCommentTree(extractComments(payload).map(normalizeComment));
+};
+
+export const fetchRepliesByComment = async (commentId: string): Promise<Comment[]> => {
+  const response = await fetch(`${COMMENTS_API_URL}/getRepliesByComment/${commentId}`, {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    if (response.status === 404) {
+      return [];
+    }
+    throw new Error("Failed to load replies.");
+  }
+
+  const payload = await parseJsonSafe(response);
+  return buildCommentTree(extractComments(payload).map(normalizeComment), commentId);
 };
 
 const prefetchCommentsForPosts = (posts: Post[]) => {
@@ -571,14 +638,39 @@ export const createBlogComment = async (postId: string, comment: string) => {
 export const createBlogCommentReply = async (postId: string, parentCommentId: string, comment: string) => {
   return runJsonMutation([
     {
+      url: `${COMMENTS_API_URL}/replyToComment/${parentCommentId}`,
+      method: "POST",
+      body: { content: comment },
+    },
+    {
       url: `${COMMENTS_API_URL}/createReply/${parentCommentId}`,
+      method: "POST",
+      body: { comment },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createReply/${parentCommentId}`,
+      method: "POST",
+      body: { text: comment },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createReply/${parentCommentId}`,
+      method: "POST",
+      body: { content: comment },
+    },
+    {
+      url: `${COMMENTS_API_URL}/replyComment/${parentCommentId}`,
       method: "POST",
       body: { comment },
     },
     {
       url: `${COMMENTS_API_URL}/replyComment/${parentCommentId}`,
       method: "POST",
-      body: { comment },
+      body: { text: comment },
+    },
+    {
+      url: `${COMMENTS_API_URL}/replyComment/${parentCommentId}`,
+      method: "POST",
+      body: { content: comment },
     },
     {
       url: `${COMMENTS_API_URL}/createComment/${postId}`,
@@ -588,7 +680,17 @@ export const createBlogCommentReply = async (postId: string, parentCommentId: st
     {
       url: `${COMMENTS_API_URL}/createComment/${postId}`,
       method: "POST",
+      body: { comment, parentComment: parentCommentId },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createComment/${postId}`,
+      method: "POST",
       body: { text: comment, parentCommentId },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createComment/${postId}`,
+      method: "POST",
+      body: { text: comment, parentComment: parentCommentId },
     },
     {
       url: `${COMMENTS_API_URL}/createComment/${postId}`,
@@ -598,7 +700,22 @@ export const createBlogCommentReply = async (postId: string, parentCommentId: st
     {
       url: `${COMMENTS_API_URL}/createComment/${postId}`,
       method: "POST",
+      body: { content: comment, parentComment: parentCommentId },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createComment/${postId}`,
+      method: "POST",
       body: { comment, parentId: parentCommentId },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createComment/${postId}`,
+      method: "POST",
+      body: { comment, parent: parentCommentId },
+    },
+    {
+      url: `${COMMENTS_API_URL}/createComment/${postId}`,
+      method: "POST",
+      body: { comment, replyTo: parentCommentId },
     },
   ]);
 };

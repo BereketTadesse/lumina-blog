@@ -65,6 +65,8 @@ const KEYS = {
   profiles: "profiles",
 } as const;
 
+const LOGOUT_URL = "https://weg-blog.onrender.com/api/users/logout";
+
 const extractImageUrl = (
   value?: string | { secure_url?: string; url?: string } | null
 ): string => {
@@ -169,6 +171,22 @@ export const storage = {
     const posts = storage.getPosts();
     posts.unshift(post);
     storage.setPosts(posts);
+  },
+
+  logoutFromBackend: async () => {
+    try {
+      await fetch(LOGOUT_URL, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+        },
+      });
+    } catch {
+      // Clear local state even if the network request fails.
+    } finally {
+      storage.logout();
+    }
   },
 
   logout: () => {

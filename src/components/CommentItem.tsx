@@ -22,10 +22,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { storage } from "@/lib/storage";
 import { Comment } from "@/lib/interactions";
 import { cn } from "@/lib/utils";
+import { fetchRepliesByComment } from "@/lib/posts-api";
 
 interface CommentItemProps {
   comment: Comment;
   currentUsername?: string;
+  currentUserId?: string;
   activeCommentId?: string | null;
   replyPending?: boolean;
   depth?: number;
@@ -37,6 +39,7 @@ interface CommentItemProps {
 export const CommentItem = ({
   comment,
   currentUsername,
+  currentUserId,
   activeCommentId,
   replyPending = false,
   depth = 0,
@@ -49,6 +52,7 @@ export const CommentItem = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isReplying, setIsReplying] = useState(false);
   const [replyDraft, setReplyDraft] = useState("");
+  const [showReplies, setShowReplies] = useState(false); 
 
   const busy = activeCommentId === comment.id;
 
@@ -56,10 +60,14 @@ export const CommentItem = ({
     setDraft(comment.text);
   }, [comment.text]);
 
+  const currentProfile = currentUsername ? storage.getUserProfile(currentUsername) : null;
+  const currentDisplayName = currentProfile?.fullName || currentUsername || "";
   const isOwner = Boolean(
-    currentUsername &&
-      comment.authorUsername &&
-      currentUsername.toLowerCase() === comment.authorUsername.toLowerCase()
+    (currentUsername && comment.authorUsername && currentUsername.toLowerCase() === comment.authorUsername.toLowerCase()) ||
+    (currentUserId && comment.authorId && currentUserId === comment.authorId) ||
+    (currentDisplayName &&
+      comment.author &&
+      currentDisplayName.trim().toLowerCase() === comment.author.trim().toLowerCase())
   );
 
   const profile = useMemo(() => {
@@ -70,6 +78,31 @@ export const CommentItem = ({
   const avatarLabel = (comment.authorUsername || comment.author).slice(0, 2).toUpperCase();
   const displayName = profile?.fullName || comment.author;
   const edited = Boolean(comment.updatedAt && comment.updatedAt !== comment.createdAt);
+  const commentReplyCount = comment.replyCount || 0;
+  
+  const [fetchedReplies, setFetchedReplies] = useState<Comment[]>([]);
+  const [isFetchingReplies, setIsFetchingReplies] = useState(false);
+  const repliesToDisplay = (comment.replies ?? []).length > 0 ? comment.replies! : fetchedReplies;
+  const hasReplies = repliesToDisplay.length > 0 || commentReplyCount > 0;
+
+  const handleToggleReplies = async () => {
+    if (!showReplies) {
+      setShowReplies(true);
+      if ((comment.replies ?? []).length === 0 && fetchedReplies.length === 0 && commentReplyCount > 0) {
+        try {
+          setIsFetchingReplies(true);
+          const replies = await fetchRepliesByComment(comment.id);
+          setFetchedReplies(replies);
+        } catch (error) {
+          console.error("Failed to fetch replies:", error);
+        } finally {
+          setIsFetchingReplies(false);
+        }
+      }
+    } else {
+      setShowReplies(false);
+    }
+  };
 
   const handleSave = async () => {
     const nextValue = draft.trim();
@@ -90,144 +123,181 @@ export const CommentItem = ({
     await onReply?.(comment.id, nextValue);
     setReplyDraft("");
     setIsReplying(false);
+    setShowReplies(true);
+  };
+
+  // Convert time formatting to match IG style "38w", "2h", "5m"
+  const formatDate = (dateString: string) => {
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+    
+    if (diffInSeconds < 60) return "Just now";
+    if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m`;
+    if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h`;
+    if (diffInSeconds < 604800) return `${Math.floor(diffInSeconds / 86400)}d`;
+    if (diffInSeconds < 31536000) return `${Math.floor(diffInSeconds / 604800)}w`;
+    return `${Math.floor(diffInSeconds / 31536000)}y`;
   };
 
   return (
-    <div className={cn("space-y-3", depth > 0 && "pl-4 sm:pl-6")}>
-      <div
-        className={cn(
-          "group rounded-2xl border px-3 py-3 transition-colors",
-          depth > 0 && "relative before:absolute before:-left-4 before:top-5 before:h-px before:w-3 before:bg-border/70 sm:before:-left-6 sm:before:w-4",
-          isOwner
-            ? "border-primary/20 bg-primary/5 shadow-[0_10px_30px_rgba(14,165,233,0.08)]"
-            : "border-border/70 bg-background/80"
-        )}
-      >
-        <div className="flex gap-3">
-        <Avatar className="mt-0.5 h-8 w-8 border border-border/60">
+    <div className={cn("space-y-1 mb-4", depth === 0 && "mb-5 mt-1", depth === 1 && "pl-[44px] sm:pl-[52px] mb-3")}>
+      <div className="group relative flex gap-3 transition-colors">
+        <Avatar className="mt-0.5 h-8 w-8 shrink-0">
           <AvatarImage src={profile?.profileImage} alt={displayName} />
-          <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground">
+          <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground border border-border/60">
             {avatarLabel}
           </AvatarFallback>
         </Avatar>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-foreground">{displayName}</span>
+        <div className="min-w-0 flex-1 relative group">
+          {isEditing ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-[13px] font-semibold text-foreground">{displayName}</span>
+              </div>
+              <Textarea
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                className="min-h-[80px] rounded-xl border-border/70 bg-background/90 text-[13px] resize-none"
+                disabled={busy}
+              />
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="rounded-full h-7 px-3 text-[11px]"
+                  onClick={() => {
+                    setDraft(comment.text);
+                    setIsEditing(false);
+                  }}
+                  disabled={busy}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="rounded-full h-7 px-4 text-[11px] font-bold"
+                  onClick={handleSave}
+                  disabled={busy || !draft.trim()}
+                >
+                  Save
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div className="text-[14px] leading-snug break-words pr-8">
+                <span className="font-bold text-foreground mr-1.5">{displayName}</span>
                 {isOwner && (
-                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">
-                    You
+                  <span className="rounded bg-primary/10 px-1 py-0.5 text-[9px] font-bold text-primary mr-1.5 align-middle">
+                    YOU
                   </span>
                 )}
-                <span className="text-[11px] text-muted-foreground">
-                  {new Date(comment.createdAt).toLocaleDateString()}
-                </span>
-                {edited && <span className="text-[11px] text-muted-foreground">Edited</span>}
+                <span className="text-foreground/90 whitespace-pre-wrap">{comment.text}</span>
               </div>
-              {comment.authorUsername && (
-                <p className="text-[11px] text-muted-foreground">@{comment.authorUsername}</p>
-              )}
+
+              <div className="mt-1 flex items-center gap-4 text-[12px] font-semibold text-muted-foreground">
+                <span>{formatDate(comment.createdAt)}</span>
+                <button
+                  type="button"
+                  className="hover:text-foreground transition-colors"
+                  onClick={() => setIsReplying((value) => !value)}
+                  disabled={replyPending}
+                >
+                  Reply
+                </button>
+                {edited && <span className="font-normal text-muted-foreground/70">Edited</span>}
+                
+                {isOwner && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        className="ml-auto text-muted-foreground transition-colors hover:text-foreground"
+                        disabled={busy}
+                        aria-label="More options"
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-40 rounded-xl">
+                      <DropdownMenuItem onClick={() => setIsEditing(true)} className="gap-2 rounded-lg text-xs">
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => setConfirmDelete(true)}
+                        className="gap-2 rounded-lg text-xs text-destructive focus:text-destructive"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
             </div>
+          )}
+        </div>
+      </div>
 
-            {isOwner && !isEditing && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 rounded-full text-muted-foreground opacity-100 transition hover:bg-background sm:opacity-0 sm:group-hover:opacity-100"
-                    disabled={busy}
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-40 rounded-xl">
-                  <DropdownMenuItem onClick={() => setIsEditing(true)} className="gap-2 rounded-lg">
-                    <Pencil className="h-4 w-4" />
-                    Edit comment
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => setConfirmDelete(true)}
-                    className="gap-2 rounded-lg text-destructive focus:text-destructive"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    Delete comment
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-          </div>
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent className="rounded-2xl max-w-sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-center">Delete Comment?</AlertDialogTitle>
+            <AlertDialogDescription className="text-center">
+              Are you sure you want to delete this comment?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="sm:justify-center gap-2">
+            <AlertDialogCancel className="rounded-full w-full sm:w-auto h-10 px-8 text-sm m-0">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="rounded-full w-full sm:w-auto h-10 px-8 text-sm m-0 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => onDelete?.(comment.id)}
+              disabled={busy}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
-            {isEditing ? (
-              <div className="mt-3 space-y-3">
-                <Textarea
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  className="min-h-[96px] rounded-2xl border-border/70 bg-background/90 text-sm"
-                  disabled={busy}
-                />
-                <div className="flex items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="rounded-full"
-                    onClick={() => {
-                      setDraft(comment.text);
-                      setIsEditing(false);
-                    }}
-                    disabled={busy}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="rounded-full px-4"
-                    onClick={handleSave}
-                    disabled={busy || !draft.trim()}
-                  >
-                    Save changes
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground/80">{comment.text}</p>
-                <div className="mt-3 flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 rounded-full px-3 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={() => setIsReplying((value) => !value)}
-                    disabled={replyPending}
-                  >
-                    <CornerDownRight className="mr-1.5 h-3.5 w-3.5" />
-                    Reply
-                  </Button>
-                </div>
-              </>
-            )}
+      {/* Hide / View Replies Toggle */}
+      {hasReplies && depth === 0 && !isReplying && (
+        <div className="mt-2 pl-[44px]">
+          <button 
+            onClick={handleToggleReplies}
+            className="flex items-center gap-3 text-[12px] font-semibold text-muted-foreground hover:text-foreground transition-colors group disabled:opacity-50"
+            disabled={isFetchingReplies}
+          >
+            <div className="h-[1px] w-6 bg-muted-foreground/40 group-hover:bg-muted-foreground/60 transition-colors" />
+            {isFetchingReplies ? "Loading replies..." : showReplies ? "Hide replies" : `View replies (${Math.max(commentReplyCount, repliesToDisplay.length)})`}
+          </button>
+        </div>
+      )}
 
-            {isReplying && !isEditing && (
-              <div className="mt-3 space-y-3 rounded-2xl border border-dashed border-border/70 bg-muted/30 p-3">
+      {/* Draft Reply Editor */}
+      {isReplying && !isEditing && (
+        <div className="mt-2 pl-[44px] sm:pl-[52px]">
+          <div className="flex gap-3">
+             <div className="min-w-0 flex-1">
                 <Textarea
                   value={replyDraft}
                   onChange={(event) => setReplyDraft(event.target.value)}
                   placeholder={`Reply to ${displayName}...`}
-                  className="min-h-[84px] rounded-2xl border-border/70 bg-background/90 text-sm"
+                  className="min-h-[50px] rounded-xl border-border/70 bg-background/50 text-[13px] resize-none"
                   disabled={replyPending}
+                  autoFocus
                 />
-                <div className="flex items-center justify-end gap-2">
+                <div className="mt-2 flex items-center justify-end gap-2">
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="rounded-full"
+                    className="rounded-full h-7 px-3 text-[11px]"
                     onClick={() => {
                       setReplyDraft("");
                       setIsReplying(false);
@@ -239,47 +309,27 @@ export const CommentItem = ({
                   <Button
                     type="button"
                     size="sm"
-                    className="rounded-full px-4"
+                    className="rounded-full h-7 px-4 text-[11px] font-bold"
                     onClick={handleReply}
                     disabled={replyPending || !replyDraft.trim()}
                   >
-                    {replyPending ? "Posting..." : "Post reply"}
+                    {replyPending ? "Posting" : "Reply"}
                   </Button>
                 </div>
-              </div>
-            )}
+             </div>
           </div>
         </div>
-      </div>
+      )}
 
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent className="rounded-3xl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this comment?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This action removes your comment from the thread. You cannot undo it.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => onDelete?.(comment.id)}
-              disabled={busy}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {(comment.replies ?? []).length > 0 && (
-        <div className="space-y-3">
-          {(comment.replies ?? []).map((reply) => (
+      {/* Nested Replies Rendering */}
+      {hasReplies && (depth > 0 || showReplies || isReplying) && (
+        <div className="mt-3">
+          {repliesToDisplay.map((reply) => (
             <CommentItem
               key={reply.id}
               comment={reply}
               currentUsername={currentUsername}
+              currentUserId={currentUserId}
               activeCommentId={activeCommentId}
               replyPending={replyPending}
               depth={depth + 1}

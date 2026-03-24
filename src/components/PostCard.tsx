@@ -196,7 +196,7 @@ export const PostCard = ({
     try {
       setCommentPending(true);
       await createBlogComment(post.id, nextComment);
-      setData(interactions.addComment(post.id, author, nextComment, authorUsername));
+      setData(interactions.addComment(post.id, author, nextComment, authorUsername, undefined, user?.id));
       setCommentText("");
       toast.success("Comment posted.");
     } catch (error) {
@@ -220,7 +220,7 @@ export const PostCard = ({
       setCommentPending(true);
       setCommentActionId(parentCommentId);
       await createBlogCommentReply(post.id, parentCommentId, nextReply);
-      setData(interactions.addComment(post.id, author, nextReply, authorUsername, parentCommentId));
+      setData(interactions.addComment(post.id, author, nextReply, authorUsername, parentCommentId, user?.id));
       toast.success("Reply posted.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to post reply.");
@@ -268,7 +268,9 @@ export const PostCard = ({
   const profile = storage.getUserProfile(post.authorUsername);
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
   const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
-  const currentUsername = storage.getUser()?.username;
+  const currentUser = storage.getUser();
+  const currentUsername = currentUser?.username;
+  const currentUserId = currentUser?.id;
   const currentUserProfile = currentUsername ? storage.getUserProfile(currentUsername) : null;
   const currentDisplayName = currentUserProfile?.fullName || currentUsername || "Anonymous";
   const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
@@ -435,6 +437,7 @@ export const PostCard = ({
                   key={c.id}
                   comment={c}
                   currentUsername={currentUsername}
+                  currentUserId={currentUserId}
                   activeCommentId={commentActionId}
                   replyPending={commentPending}
                   onReply={handleCommentReply}
