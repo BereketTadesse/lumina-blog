@@ -102,13 +102,13 @@ const Profile = () => {
       <header className="fixed top-0 z-50 flex h-16 w-full items-center justify-between bg-white/80 px-4 shadow-sm shadow-emerald-900/5 backdrop-blur-xl dark:bg-[#10131a]/70 sm:px-6 lg:px-8">
         <div className="flex items-center gap-6 lg:gap-12">
           <div className="flex items-center gap-3">
-            <img src="/logo-white.jpg" alt="Weg Blog logo" className="h-10 w-10 rounded-full object-cover dark:hidden" />
-            <img src="/logo-dark.jpg" alt="Weg Blog logo" className="hidden h-10 w-10 rounded-full object-cover dark:block" />
-            <div>
-              <p className="font-heading text-2xl italic tracking-tight text-emerald-800 dark:text-[#4ae183]">Weg Blog</p>
-              <p className="hidden text-[11px] uppercase tracking-[0.24em] text-slate-500 dark:text-[#8e9196] sm:block">
-                {currentDisplayName}
-              </p>
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.08)] dark:border-white/10 dark:bg-[#161b23]">
+              <img src="/logo-white.jpg" alt="Weg Blog logo" className="h-8 w-8 rounded-full object-cover dark:hidden" />
+              <img src="/logo-dark.jpg" alt="Weg Blog logo" className="hidden h-8 w-8 rounded-full object-cover dark:block" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-heading text-[1.75rem] italic leading-none tracking-tight text-slate-900 dark:text-[#f3f5f7]">Weg Blog</p>
+              <p className="mt-1 truncate text-[11px] uppercase tracking-[0.32em] text-emerald-700/80 dark:text-[#8e9196]">{currentDisplayName}</p>
             </div>
           </div>
 

@@ -29,6 +29,7 @@ import {
   createBlogComment,
   createBlogCommentReply,
   deleteBlogComment,
+  extractCreatedComment,
   fetchCommentsByPost,
   toggleBlogLike,
   updateBlogComment,
@@ -195,8 +196,9 @@ export const PostCard = ({
 
     try {
       setCommentPending(true);
-      await createBlogComment(post.id, nextComment);
-      setData(interactions.addComment(post.id, author, nextComment, authorUsername, undefined, user?.id));
+      const response = await createBlogComment(post.id, nextComment);
+      const createdComment = extractCreatedComment(response);
+      setData(interactions.addComment(post.id, author, nextComment, authorUsername, undefined, user?.id, createdComment?.id));
       setCommentText("");
       toast.success("Comment posted.");
     } catch (error) {
@@ -219,8 +221,9 @@ export const PostCard = ({
     try {
       setCommentPending(true);
       setCommentActionId(parentCommentId);
-      await createBlogCommentReply(post.id, parentCommentId, nextReply);
-      setData(interactions.addComment(post.id, author, nextReply, authorUsername, parentCommentId, user?.id));
+      const response = await createBlogCommentReply(post.id, parentCommentId, nextReply);
+      const createdReply = extractCreatedComment(response);
+      setData(interactions.addComment(post.id, author, nextReply, authorUsername, parentCommentId, user?.id, createdReply?.id));
       toast.success("Reply posted.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to post reply.");

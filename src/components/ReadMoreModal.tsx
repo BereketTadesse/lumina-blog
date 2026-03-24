@@ -32,6 +32,7 @@ import {
   createBlogComment,
   createBlogCommentReply,
   deleteBlogComment,
+  extractCreatedComment,
   fetchCommentsByPost,
   toggleBlogLike,
   updateBlogComment,
@@ -209,7 +210,8 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
 
     try {
       setCommentPending(true);
-      await createBlogComment(post.id, nextComment);
+      const response = await createBlogComment(post.id, nextComment);
+      const createdComment = extractCreatedComment(response);
       setData(
         interactions.addComment(
           post.id,
@@ -217,7 +219,8 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
           nextComment,
           user?.username,
           undefined,
-          user?.id
+          user?.id,
+          createdComment?.id
         )
       );
       setCommentText("");
@@ -240,7 +243,8 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     try {
       setCommentPending(true);
       setCommentActionId(parentCommentId);
-      await createBlogCommentReply(post.id, parentCommentId, nextReply);
+      const response = await createBlogCommentReply(post.id, parentCommentId, nextReply);
+      const createdReply = extractCreatedComment(response);
       setData(
         interactions.addComment(
           post.id,
@@ -248,7 +252,8 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
           nextReply,
           user?.username,
           parentCommentId,
-          user?.id
+          user?.id,
+          createdReply?.id
         )
       );
       toast.success("Reply posted.");

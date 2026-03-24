@@ -347,6 +347,43 @@ const normalizeComment = (comment: ApiComment, index: number): Comment => {
   };
 };
 
+const extractCreatedCommentCandidate = (payload: unknown): ApiComment | null => {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const data = payload as Record<string, unknown>;
+  const directId = data._id || data.id;
+  if (typeof directId === "string") {
+    return data as ApiComment;
+  }
+
+  const candidates = [
+    data.comment,
+    data.reply,
+    data.data,
+    data.result,
+    data.createdComment,
+    data.createdReply,
+  ];
+
+  for (const candidate of candidates) {
+    if (candidate && typeof candidate === "object") {
+      const record = candidate as Record<string, unknown>;
+      if (typeof record._id === "string" || typeof record.id === "string") {
+        return candidate as ApiComment;
+      }
+    }
+  }
+
+  return null;
+};
+
+export const extractCreatedComment = (payload: unknown): Comment | null => {
+  const candidate = extractCreatedCommentCandidate(payload);
+  return candidate ? normalizeComment(candidate, 0) : null;
+};
+
 const countNormalizedComments = (comments: Comment[]): number =>
   comments.reduce((total, comment) => total + 1 + countNormalizedComments(comment.replies ?? []), 0);
 
