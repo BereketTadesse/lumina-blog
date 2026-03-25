@@ -225,7 +225,7 @@ const extractBlogs = (payload: unknown): ApiBlog[] => {
   }
 
   const data = payload as Record<string, unknown>;
-  const candidates = [data.blogs, data.posts, data.data, data.result, data];
+  const candidates = [data.blogs, data.posts, data.results, data.data, data.result, data];
 
   for (const candidate of candidates) {
     if (Array.isArray(candidate)) {
@@ -234,9 +234,9 @@ const extractBlogs = (payload: unknown): ApiBlog[] => {
 
     if (candidate && typeof candidate === "object") {
       const nested = candidate as Record<string, unknown>;
-
       if (Array.isArray(nested.blogs)) return nested.blogs as ApiBlog[];
       if (Array.isArray(nested.posts)) return nested.posts as ApiBlog[];
+      if (Array.isArray(nested.results)) return nested.results as ApiBlog[];
       if (Array.isArray(nested.data)) return nested.data as ApiBlog[];
     }
   }
@@ -603,28 +603,29 @@ const prefetchCommentsForPosts = (posts: Post[]) => {
 };
 
 const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
-  const response = await fetch(url, {
-    method: "GET",
-    credentials: "include",
-  });
+  try {
+    const response = await fetch(url, { credentials: "include" });
 
-  if (!response.ok) {
-    throw new Error("Failed to load blogs.");
-  }
+    if (!response.ok) {
+      return [];
+    }
 
-  const payload = (await response.json()) as unknown;
-  const posts = extractBlogs(payload).map(normalizeBlog);
-  posts.forEach((post) => {
-    interactions.syncCounts(post.id, {
-      likes: post.likesCount,
-      dislikes: post.dislikesCount,
-      commentsCount: post.commentsCount,
+    const data = await response.json();
+    const posts = extractBlogs(data).map(normalizeBlog);
+
+    posts.forEach((post) => {
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+      });
     });
-  });
 
-  prefetchCommentsForPosts(posts);
-
-  return posts;
+    prefetchCommentsForPosts(posts);
+    return posts;
+  } catch {
+    return [];
+  }
 };
 
 export const fetchBlogs = async (): Promise<Post[]> => {
@@ -635,14 +636,23 @@ export const fetchUserBlogs = async (userId: string): Promise<Post[]> => {
   return fetchAndNormalizeBlogs(`${USER_BLOGS_API_URL}/${userId}`);
 };
 
+export const fetchSearchBlogs = async (query: string): Promise<Post[]> => {
+  if (!query.trim()) return [];
+  return fetchAndNormalizeBlogs(`${POSTS_API_URL}/search?q=${encodeURIComponent(query)}`);
+};
+
+export const fetchDraftBlogs = async (authorId: string): Promise<Post[]> => {
+  return fetchAndNormalizeBlogs(`${POSTS_API_URL}/getdraftBlogs/${authorId}`);
+};
+
 export const updateBlogPost = async (
   postId: string,
-  body: { title: string; content: string; category: string }
+  body: { title?: string; content?: string; category?: string; status?: string }
 ) => {
   return runPostMutation([
+    { url: `${POSTS_API_URL}/updateBlog/${postId}`, method: "PUT", body },
     { url: `${POSTS_API_URL}/${postId}`, method: "PUT", body },
     { url: `${POSTS_API_URL}/${postId}`, method: "PATCH", body },
-    { url: `${POSTS_API_URL}/updateBlog/${postId}`, method: "PUT", body },
     { url: `${POSTS_API_URL}/updateBlog/${postId}`, method: "PATCH", body },
   ]);
 };
@@ -781,4 +791,18 @@ export const useUserBlogs = (userId?: string) =>
     queryKey: ["blogs", "user", userId],
     queryFn: () => fetchUserBlogs(userId as string),
     enabled: Boolean(userId),
+  });
+
+export const useSearchBlogs = (query: string) =>
+  useQuery({
+    queryKey: ["blogs", "search", query],
+    queryFn: () => fetchSearchBlogs(query),
+    enabled: query.trim().length > 0,
+  });
+
+export const useDraftBlogs = (authorId: string) =>
+  useQuery({
+    queryKey: ["blogs", "drafts", authorId],
+    queryFn: () => fetchDraftBlogs(authorId),
+    enabled: !!authorId,
   });

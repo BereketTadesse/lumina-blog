@@ -119,7 +119,7 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
     setCoverPreview(URL.createObjectURL(file));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent, status: "published" | "draft" = "published") => {
     e.preventDefault();
 
     if (!title.trim() || !content.trim()) {
@@ -139,6 +139,7 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
       formData.append("title", title.trim());
       formData.append("content", content.trim());
       formData.append("category", category);
+      formData.append("status", status);
 
       if (featuredImage) {
         formData.append("featuredImage", featuredImage);
@@ -162,7 +163,7 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
       }
 
       if (!res.ok) {
-        throw new Error(data.message || "Failed to publish blog.");
+        throw new Error(data.message || `Failed to ${status === "published" ? "publish" : "save"} blog.`);
       }
 
       const blog = extractBlog(data);
@@ -192,12 +193,12 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
         createdAt: blog?.createdAt || new Date().toISOString(),
       });
 
-      toast.success("Blog published successfully.");
+      toast.success(status === "published" ? "Blog published successfully." : "Draft saved successfully.");
       resetForm();
       setOpen(false);
       onCreated();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Something went wrong while publishing.";
+      const message = err instanceof Error ? err.message : `Something went wrong while ${status === "published" ? "publishing" : "saving draft"}.`;
       toast.error(message);
     } finally {
       setSubmitting(false);
@@ -221,7 +222,7 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
       <DialogContent className="h-[100dvh] max-h-[100dvh] w-screen max-w-none overflow-hidden border-none bg-[#f6f7fb] p-0 text-slate-900 sm:rounded-none dark:bg-[#10131a] dark:text-[#e1e2eb]">
         <DialogTitle className="sr-only">New Post</DialogTitle>
 
-        <form onSubmit={handleSubmit} className="flex h-full min-h-0 flex-col">
+        <form onSubmit={(e) => handleSubmit(e, "published")} className="flex h-full min-h-0 flex-col">
           <header className="fixed inset-x-0 top-0 z-50 flex items-center justify-between bg-white/80 px-4 py-4 shadow-2xl shadow-slate-200/40 backdrop-blur-xl dark:bg-slate-950/60 dark:shadow-emerald-900/10 sm:px-6">
             <div className="flex items-center gap-4">
               <button
@@ -243,10 +244,11 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
               <ThemeToggle />
               <button
                 type="button"
-                onClick={() => toast.message("Draft saved locally in this editor session.")}
-                className="px-3 py-2 text-xs font-medium uppercase tracking-[0.24em] text-slate-500 transition-colors duration-200 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-400 sm:px-5 sm:text-sm"
+                disabled={submitting}
+                onClick={(e) => handleSubmit(e, "draft")}
+                className="px-3 py-2 text-xs font-medium uppercase tracking-[0.24em] text-slate-500 transition-colors duration-200 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-400 sm:px-5 sm:text-sm disabled:opacity-50"
               >
-                Save Draft
+                {submitting ? "Saving..." : "Save Draft"}
               </button>
               <Button
                 type="submit"

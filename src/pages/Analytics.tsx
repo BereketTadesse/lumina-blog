@@ -192,221 +192,58 @@ const Analytics = () => {
             </div>
           </aside>
 
-          <section className="min-w-0 flex-1 px-4 py-12 lg:ml-64 xl:mr-80 xl:px-12">
-            <div className="mx-auto max-w-5xl space-y-8">
-              <section className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
+          <section className="flex-1 flex flex-col items-center justify-center px-4 py-12 lg:ml-64 xl:mr-80 xl:px-12">
+            <div className="max-w-2xl w-full text-center space-y-8 animate-in fade-in slide-in-from-bottom-8 duration-1000">
+              <div className="relative inline-block">
+                <div className="absolute -inset-4 bg-gradient-to-r from-emerald-500 to-cyan-500 rounded-full blur-2xl opacity-20 animate-pulse" />
+                <LineChart className="relative h-24 w-24 text-emerald-500 mx-auto" strokeWidth={1.5} />
+              </div>
+              
+              <div className="space-y-4">
+                <h1 className="font-heading text-5xl font-bold tracking-tight text-slate-900 dark:text-[#e1e2eb] md:text-7xl">
+                  Analytics <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-500 to-cyan-500 font-serif italic">Coming Soon</span>
+                </h1>
+                <p className="max-w-md mx-auto text-lg text-slate-600 dark:text-[#c4c6cc] leading-relaxed">
+                  We're building a sophisticated engine to track your editorial impact. Deep insights, audience demographics, and growth metrics are on their way.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-8">
+                <button 
+                  onClick={() => navigate("/dashboard")}
+                  className="px-8 py-3 rounded-full bg-slate-900 text-white font-bold transition-transform hover:scale-105 active:scale-95 dark:bg-emerald-500 dark:text-emerald-950 shadow-xl shadow-emerald-500/10"
+                >
+                  Back to Dashboard
+                </button>
+                <div className="flex items-center gap-2 px-6 py-3 rounded-full border border-slate-200 bg-white/50 backdrop-blur-sm dark:border-white/10 dark:bg-white/5">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                  </span>
+                  <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400 tracking-wide uppercase">Under Construction</span>
+                </div>
+              </div>
+
+              <div className="pt-16 grid grid-cols-3 gap-8 opacity-40 grayscale hover:grayscale-0 transition-all duration-500">
                 <div className="space-y-2">
-                  <h1 className="font-heading text-5xl font-bold tracking-tight text-slate-900 dark:text-[#e1e2eb] md:text-6xl">
-                    Analytics
-                  </h1>
-                  <p className="max-w-md text-slate-600 dark:text-[#c4c6cc]">
-                    Performance insights for your editorial journey. Your audience grew by 12% this week.
-                  </p>
-                </div>
-                <div className="flex gap-2 rounded-full bg-slate-200 p-1 dark:bg-[#191c22]">
-                  {RANGE_OPTIONS.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() => setRange(option)}
-                      className={cn(
-                        "rounded-full px-6 py-2 text-xs uppercase tracking-[0.24em] transition-all",
-                        range === option
-                          ? "bg-[#3e4960] text-[#adb8d3]"
-                          : "text-slate-600 hover:text-slate-900 dark:text-[#c4c6cc] dark:hover:text-[#e1e2eb]"
-                      )}
-                    >
-                      {option}
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              <section className="relative overflow-hidden rounded-xl bg-white p-6 shadow-2xl shadow-slate-200/60 md:p-8 dark:bg-[#1d2026] dark:shadow-black/20">
-                <div className="mb-8 flex items-center justify-between">
-                  <div>
-                    <h2 className="font-heading text-2xl font-bold">Traffic Pulse</h2>
-                    <p className="text-xs uppercase tracking-[0.24em] text-slate-500 dark:text-[#c4c6cc]">
-                      Total Page Views
-                    </p>
+                  <div className="h-1.5 w-full bg-slate-200 dark:bg-white/10 rounded-full overflow-hidden">
+                    <div className="h-full w-2/3 bg-emerald-500 rounded-full" />
                   </div>
-                  <div className="text-right">
-                    <span className="font-heading text-3xl font-bold text-[#4ae183]">
-                      {metrics.totalViews.toLocaleString()}
-                    </span>
-                    <div className="flex items-center justify-end gap-1 text-xs font-bold text-[#4ae183]">
-                      <TrendingUp className="h-4 w-4" />
-                      {metrics.growth}
-                    </div>
-                  </div>
+                  <p className="text-[10px] uppercase tracking-widest font-bold">Audience</p>
                 </div>
-
-                <div className="relative h-64 w-full">
-                  <svg className="h-full w-full drop-shadow-[0_0_15px_rgba(74,225,131,0.2)]" viewBox="0 0 1000 200">
-                    <defs>
-                      <linearGradient id="chartGradient" x1="0" x2="0" y1="0" y2="1">
-                        <stop offset="0%" stopColor="#4ae183" stopOpacity="0.3" />
-                        <stop offset="100%" stopColor="#4ae183" stopOpacity="0" />
-                      </linearGradient>
-                    </defs>
-                    <path
-                      d="M0,180 Q100,160 150,140 T250,110 T350,130 T450,80 T550,60 T650,90 T750,40 T850,70 T1000,50 L1000,200 L0,200 Z"
-                      fill="url(#chartGradient)"
-                    />
-                    <path
-                      d="M0,180 Q100,160 150,140 T250,110 T350,130 T450,80 T550,60 T650,90 T750,40 T850,70 T1000,50"
-                      fill="none"
-                      stroke="#4ae183"
-                      strokeLinecap="round"
-                      strokeWidth="3"
-                    />
-                    <circle cx="750" cy="40" r="6" fill="#4ae183" className="animate-pulse" />
-                  </svg>
-                  <div className="absolute bottom-0 left-0 flex w-full justify-between border-t border-white/5 px-2 pt-4">
-                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
-                      <span
-                        key={day}
-                        className={cn(
-                          "text-[10px] uppercase text-slate-500 dark:text-[#c4c6cc]",
-                          day === "Tue" && "font-bold text-[#4ae183]"
-                        )}
-                      >
-                        {day}
-                      </span>
-                    ))}
+                <div className="space-y-2">
+                  <div className="h-1.5 w-full bg-slate-200 dark:bg-white/10 rounded-full overflow-hidden">
+                    <div className="h-full w-1/2 bg-cyan-500 rounded-full" />
                   </div>
+                  <p className="text-[10px] uppercase tracking-widest font-bold">Referrals</p>
                 </div>
-              </section>
-
-              <section className="grid grid-cols-1 gap-6 md:grid-cols-3">
-                <div className="space-y-6 rounded-xl bg-white p-6 shadow-sm md:col-span-2 dark:bg-[#1d2026]">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-heading text-xl font-bold">Top Traffic Sources</h3>
-                    <span className="text-slate-500 dark:text-[#c4c6cc]">+</span>
+                <div className="space-y-2">
+                  <div className="h-1.5 w-full bg-slate-200 dark:bg-white/10 rounded-full overflow-hidden">
+                    <div className="h-full w-3/4 bg-blue-500 rounded-full" />
                   </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    {metrics.sources.map((source) => (
-                      <div
-                        key={source.label}
-                        className="rounded-xl border-l-4 bg-slate-50 p-5 dark:bg-[#191c22]"
-                        style={{ borderLeftColor: source.accent }}
-                      >
-                        <div className="mb-2 flex items-center gap-2">
-                          <span className={cn("h-2.5 w-2.5 rounded-full", source.color)} />
-                          <span className="text-[10px] uppercase tracking-[0.24em] text-slate-500 dark:text-[#c4c6cc]">
-                            {source.label}
-                          </span>
-                        </div>
-                        <div className="font-heading text-2xl font-bold">{source.value.toLocaleString()}</div>
-                        <div className="mt-3 h-1 w-full rounded-full bg-slate-200 dark:bg-[#32353c]">
-                          <div className={cn("h-full rounded-full", source.color)} style={{ width: source.width }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-xl bg-slate-100 p-4 dark:bg-[#0b0e14]">
-                    <div className="flex items-center gap-4">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-200 dark:bg-[#272a31]">
-                        <LineChart className="h-5 w-5 text-[#4ae183]" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-bold">Editorial Insight</p>
-                        <p className="text-xs text-slate-600 dark:text-[#c4c6cc]">
-                          Social shares are driving the strongest momentum in this range.
-                        </p>
-                      </div>
-                    </div>
-                    <button type="button" className="rounded-xl bg-[#4ae183] px-4 py-2 text-xs font-bold text-[#003919]">
-                      Optimize
-                    </button>
-                  </div>
+                  <p className="text-[10px] uppercase tracking-widest font-bold">Retention</p>
                 </div>
-
-                <div className="space-y-6 rounded-xl bg-white p-6 shadow-sm dark:bg-[#1d2026]">
-                  <h3 className="font-heading text-xl font-bold">Audience</h3>
-                  <div className="space-y-4">
-                    <div className="space-y-3">
-                      <div className="flex justify-between text-xs uppercase tracking-[0.24em] text-slate-500 dark:text-[#c4c6cc]">
-                        <span>Locations</span>
-                        <span>%</span>
-                      </div>
-                      {[
-                        { label: "United States", value: "45%", color: "bg-[#4ae183]" },
-                        { label: "United Kingdom", value: "22%", color: "bg-[#47d6ff]" },
-                        { label: "Germany", value: "12%", color: "bg-[#bbc6e2]" },
-                      ].map((item) => (
-                        <div key={item.label} className="flex items-center gap-3">
-                          <span className={cn("h-2 w-2 rounded-full", item.color)} />
-                          <span className="flex-1 text-sm font-medium">{item.label}</span>
-                          <span className="text-sm font-bold">{item.value}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="space-y-2 border-t border-white/5 pt-6">
-                      <div className="text-xs uppercase tracking-[0.24em] text-slate-500 dark:text-[#c4c6cc]">
-                        Devices
-                      </div>
-                      <div className="flex items-center justify-around py-2">
-                        {[
-                          { label: "Mobile", value: "68%" },
-                          { label: "Desktop", value: "28%" },
-                          { label: "Tablet", value: "4%" },
-                        ].map((item, index) => (
-                          <div key={item.label} className="text-center">
-                            <div
-                              className={cn(
-                                "text-3xl",
-                                index === 0 ? "text-[#4ae183]" : "text-slate-500 dark:text-[#c4c6cc]"
-                              )}
-                            >
-                              *
-                            </div>
-                            <p className="mt-1 text-[10px] font-bold">{item.label}</p>
-                            <p
-                              className={cn(
-                                "text-xs",
-                                index === 0 ? "text-[#4ae183]" : "text-slate-500 dark:text-[#c4c6cc]"
-                              )}
-                            >
-                              {item.value}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section className="group relative h-64 overflow-hidden rounded-xl bg-slate-100 dark:bg-[#191c22]">
-                <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(74,225,131,0.16),transparent_32%),linear-gradient(180deg,rgba(16,19,26,0.12),rgba(16,19,26,0.85))]" />
-                <div className="absolute inset-0 opacity-30 transition-all duration-700 group-hover:opacity-45">
-                  <div className="h-full w-full bg-[linear-gradient(120deg,transparent_10%,rgba(74,225,131,0.12)_20%,transparent_30%),linear-gradient(60deg,transparent_40%,rgba(71,214,255,0.12)_55%,transparent_70%)]" />
-                </div>
-                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-                  <Globe2 className="mb-4 h-10 w-10 text-[#4ae183]" />
-                  <h4 className="mb-2 font-heading text-3xl font-bold">Global Presence</h4>
-                  <p className="max-w-sm text-sm text-slate-600 dark:text-[#c4c6cc]">
-                    Your content is being read across 42 different countries this month.
-                  </p>
-                  <div className="mt-6 flex -space-x-3">
-                    {["US", "UK", "DE"].map((item) => (
-                      <div
-                        key={item}
-                        className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-white bg-slate-200 text-xs font-bold dark:border-[#10131a] dark:bg-[#272a31]"
-                      >
-                        {item}
-                      </div>
-                    ))}
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-white bg-[#dff8e8] text-xs font-bold text-[#2e9e5a] dark:border-[#10131a] dark:bg-[#00200b] dark:text-[#4ae183]">
-                      +8k
-                    </div>
-                  </div>
-                </div>
-              </section>
+              </div>
             </div>
           </section>
 

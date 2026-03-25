@@ -4,9 +4,10 @@ import { CreatePostModal } from "@/components/CreatePostModal";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { EditPostModal } from "@/components/EditPostModal";
 import { Post, storage } from "@/lib/storage";
-import { deleteBlogPost, useBlogs, useUserBlogs } from "@/lib/posts-api";
+import { deleteBlogPost, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs } from "@/lib/posts-api";
 import { INTERACTIONS_UPDATED_EVENT, interactions } from "@/lib/interactions";
 import { useQueryClient } from "@tanstack/react-query";
+import { useDebounce } from "@/hooks/use-debounce";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,16 +37,22 @@ import {
   Heart,
   Home,
   LineChart,
+  Loader2,
   LogOut,
   MessageCircle,
+  MoreVertical,
   Plus,
   Search,
+  Send,
   Share2,
   Sparkles,
   SquarePen,
   ThumbsDown,
   ThumbsUp,
+  TrendingDown,
+  TrendingUp,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -58,6 +65,7 @@ const Dashboard = () => {
   const [editingPost, setEditingPost] = useState<Post | null>(null);
   const [postToDelete, setPostToDelete] = useState<Post | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [publishingId, setPublishingId] = useState<string | null>(null);
   const [allSearch, setAllSearch] = useState("");
   const [mineSearch, setMineSearch] = useState("");
   const [mineTab, setMineTab] = useState<"published" | "drafts">("published");
@@ -65,6 +73,10 @@ const Dashboard = () => {
   const [, setInteractionVersion] = useState(0);
   const allBlogsQuery = useBlogs();
   const myBlogsQuery = useUserBlogs(userId);
+  const myDraftsQuery = useDraftBlogs(userId || "");
+
+  const debouncedAllSearch = useDebounce(allSearch, 500);
+  const searchQuery = useSearchBlogs(debouncedAllSearch);
 
   useEffect(() => {
     if (storedUser?.id) {
@@ -131,7 +143,14 @@ const Dashboard = () => {
     };
   }, []);
 
-  const activeQuery = view === "mine" ? myBlogsQuery : allBlogsQuery;
+  const activeQuery =
+    view === "mine"
+      ? mineTab === "published"
+        ? myBlogsQuery
+        : myDraftsQuery
+      : debouncedAllSearch
+        ? searchQuery
+        : allBlogsQuery;
   const posts = activeQuery.data ?? [];
   const isLoading = activeQuery.isLoading || (view === "mine" && !userId);
   const isError = activeQuery.isError;
@@ -144,25 +163,37 @@ const Dashboard = () => {
     setPostToDelete(post);
   }, []);
 
-  const confirmDeletePost = useCallback(async () => {
-    if (!postToDelete) return;
+  const confirmDeletePost = async () => {
+    if (!postToDelete || !userId) return;
 
     try {
       setDeletingId(postToDelete.id);
       await deleteBlogPost(postToDelete.id);
-      toast.success("Post deleted successfully.");
-      if (selectedPost?.id === postToDelete.id) {
-        setSelectedPost(null);
-      }
+      toast.success("Story removed successfully.");
       setPostToDelete(null);
       refresh();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to delete blog.";
-      toast.error(message);
+    } catch (err) {
+      toast.error("Failed to delete post.");
     } finally {
       setDeletingId(null);
     }
-  }, [postToDelete, refresh, selectedPost?.id]);
+  };
+
+  const handlePublishPost = async (post: Post) => {
+    try {
+      setPublishingId(post.id);
+      await updateBlogPost(post.id, {
+        status: "published",
+      });
+      toast.success("Post published!");
+      refresh();
+    } catch (err) {
+      console.error("Failed to publish post:", err);
+      toast.error("Failed to publish post.");
+    } finally {
+      setPublishingId(null);
+    }
+  };
 
   const currentUsername = storedUser?.username || "editor";
   const currentProfile = storedUser?.username ? storage.getUserProfile(storedUser.username) : null;
@@ -173,16 +204,12 @@ const Dashboard = () => {
   const visibleAllPosts = useMemo(() => {
     if (view !== "all") return [];
 
-    const query = allSearch.trim().toLowerCase();
-    if (!query) return posts;
+    if (!debouncedAllSearch) return posts;
 
-    return posts.filter((post) => {
-      const haystacks = [post.title, post.content, post.excerpt, post.authorUsername, ...(post.tags ?? [])];
-      return haystacks.some((value) => value.toLowerCase().includes(query));
-    });
-  }, [allSearch, posts, view]);
+    return posts; // Results already filtered by the backend in searchQuery
+  }, [debouncedAllSearch, posts, view]);
   const visibleMinePosts = useMemo(() => {
-    if (view !== "mine" || mineTab === "drafts") {
+    if (view !== "mine") {
       return [];
     }
 
@@ -398,13 +425,12 @@ const Dashboard = () => {
                         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
                           We could not load your posts right now.
                         </div>
-                      ) : mineTab === "drafts" ? (
-                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
-                          Drafts are not connected yet. Your published posts are ready below when you switch back.
-                        </div>
                       ) : visibleMinePosts.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
-                          {posts.length === 0 ? "You have not published any posts yet." : "No posts match your search."}
+                          {posts.length === 0 
+                            ? (mineTab === "drafts" ? "You have no drafts yet." : "You have not published any posts yet.")
+                            : (mineTab === "drafts" ? "No drafts match your search." : "No posts match your search.")
+                          }
                         </div>
                       ) : (
                         visibleMinePosts.map((post) => (
@@ -412,6 +438,8 @@ const Dashboard = () => {
                             key={post.id}
                             post={post}
                             deleting={deletingId === post.id}
+                            isDraft={mineTab === "drafts"}
+                            onPublish={() => handlePublishPost(post)}
                             onOpen={setSelectedPost}
                             onEdit={setEditingPost}
                             onDelete={handleDeletePost}
@@ -826,9 +854,19 @@ interface MyPostCardProps {
   onOpen: (post: Post) => void;
   onEdit: (post: Post) => void;
   onDelete: (post: Post) => void;
+  isDraft?: boolean;
+  onPublish?: () => void;
 }
 
-const MyPostCard = ({ post, deleting, onOpen, onEdit, onDelete }: MyPostCardProps) => {
+const MyPostCard = ({ 
+  post, 
+  deleting, 
+  onOpen, 
+  onEdit, 
+  onDelete,
+  isDraft,
+  onPublish
+}: MyPostCardProps) => {
   const tag = post.tags[0] || "Post";
   const dateLabel = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -871,7 +909,17 @@ const MyPostCard = ({ post, deleting, onOpen, onEdit, onDelete }: MyPostCardProp
             <MessageCircle className="h-4 w-4 text-slate-500 dark:text-[#8e9196]" />
             <span className="text-xs font-medium text-slate-600 dark:text-[#c4c6cc]">{comments}</span>
           </div>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2">
+            {isDraft && onPublish && (
+              <button
+                type="button"
+                onClick={onPublish}
+                className="flex items-center gap-2 rounded-full bg-emerald-500/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-emerald-500 transition-all hover:bg-emerald-500 hover:text-white dark:bg-emerald-500/20 dark:hover:bg-emerald-500 dark:hover:text-emerald-950"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Publish
+              </button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button type="button" className="rounded-full p-1 text-slate-500 transition-colors hover:text-slate-900 dark:text-[#8e9196] dark:hover:text-[#e1e2eb]">
