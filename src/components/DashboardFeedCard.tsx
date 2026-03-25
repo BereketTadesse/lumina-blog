@@ -11,6 +11,7 @@ import { Post, storage } from "@/lib/storage";
 import { cn, createPostShareUrl } from "@/lib/utils";
 import { Calendar, Ellipsis, MessageCircle, Pencil, Share2, ThumbsUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { incrementBlogShare } from "@/lib/posts-api";
 
 interface DashboardFeedCardProps {
   post: Post;
@@ -61,6 +62,9 @@ export const DashboardFeedCard = ({
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard.");
+      if (post.id && !post.id.startsWith("remote-post-")) {
+        await incrementBlogShare(post.id);
+      }
     } catch {
       toast.error("Could not copy link.");
     }
@@ -201,6 +205,7 @@ export const DashboardFeedCard = ({
           </button>
           <button type="button" onClick={handleShare} className="group flex items-center gap-2 transition-transform active:scale-95">
             <Share2 className="h-4 w-4 text-slate-500 transition-colors group-hover:text-[#6bfe9c] dark:text-[#c4c6cc]" />
+            <span className="text-xs text-slate-500 dark:text-[#c4c6cc]">{post.shareCount || 0}</span>
           </button>
         </div>
         <button type="button" onClick={() => onOpen(post)} className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-500 transition-colors hover:text-[#4ae183] dark:text-[#8e9196]">

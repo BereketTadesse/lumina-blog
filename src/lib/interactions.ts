@@ -4,6 +4,7 @@ export interface PostInteractions {
   likes: number;
   dislikes: number;
   commentsCount: number;
+  shares: number;
   userLiked: boolean;
   userDisliked: boolean;
   comments: Comment[];
@@ -35,6 +36,7 @@ const createEmptyPostInteractions = (): PostInteractions => ({
   likes: 0,
   dislikes: 0,
   commentsCount: 0,
+  shares: 0,
   userLiked: false,
   userDisliked: false,
   comments: [],
@@ -176,6 +178,7 @@ function ensure(postId: string): PostInteractions {
   return {
     ...existing,
     comments,
+    shares: existing.shares || 0,
     commentsCount:
       typeof existing.commentsCount === "number"
         ? existing.commentsCount
@@ -190,7 +193,7 @@ export const interactions = {
 
   syncCounts(
     postId: string,
-    counts: { likes?: number; dislikes?: number; commentsCount?: number; comments?: Comment[] }
+    counts: { likes?: number; dislikes?: number; commentsCount?: number; shares?: number; comments?: Comment[] }
   ): PostInteractions {
     const all = getAll();
     const existing = all[postId] ?? createEmptyPostInteractions();
@@ -200,6 +203,7 @@ export const interactions = {
       ...existing,
       likes: counts.likes ?? existing.likes,
       dislikes: counts.dislikes ?? existing.dislikes,
+      shares: counts.shares ?? existing.shares ?? 0,
       commentsCount: counts.commentsCount ?? countComments(nextComments),
       comments: nextComments,
     };
@@ -289,6 +293,14 @@ export const interactions = {
     const [nextComments] = removeCommentTree(p.comments, commentId);
     p.comments = nextComments;
     p.commentsCount = countComments(nextComments);
+    all[postId] = p;
+    save(all, postId);
+    return p;
+  },
+  incrementShares(postId: string): PostInteractions {
+    const all = getAll();
+    const p = all[postId] ?? createEmptyPostInteractions();
+    p.shares = (p.shares || 0) + 1;
     all[postId] = p;
     save(all, postId);
     return p;

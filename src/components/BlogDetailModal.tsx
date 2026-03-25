@@ -18,19 +18,15 @@ import {
     X,
     Send
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, createPostShareUrl } from "@/lib/utils";
 import { useState } from "react";
 import { toast } from "sonner";
+import { incrementBlogShare } from "@/lib/posts-api";
 
 interface BlogDetailModalProps {
     isOpen: boolean;
     onClose: () => void;
-    blog: {
-        id: string | number;
-        title: string;
-        time: string;
-        img: string;
-    } | null;
+    blog: any; // Using any to support both hardcoded and real Post objects
 }
 
 export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps) => {
@@ -64,9 +60,19 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
         toast.info(disliked ? "Removed dislike" : "Disliked");
     };
 
-    const handleShare = () => {
-        navigator.clipboard.writeText(window.location.href);
-        toast.success("Link copied to clipboard!");
+    const handleShare = async () => {
+        try {
+            const shareUrl = createPostShareUrl(blog);
+            await navigator.clipboard.writeText(shareUrl);
+            toast.success("Link copied to clipboard!");
+            
+            // Increment share count on backend if we have a real ID
+            if (blog.id && typeof blog.id === "string" && !blog.id.startsWith("remote-post-")) {
+                await incrementBlogShare(blog.id);
+            }
+        } catch (err) {
+            toast.error("Could not copy link");
+        }
     };
 
     const handleAddComment = () => {
@@ -118,7 +124,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                         </span>
                     </div>
                     <img
-                        src={blog.img}
+                        src={blog.img || blog.coverImage}
                         alt={blog.title}
                         className="w-full h-full object-cover"
                     />
@@ -137,34 +143,34 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                 {/* Content Area */}
                 <div className="p-8 pb-0">
                     <div className="space-y-2 mb-8">
-                        <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">{blog.time}</p>
+                        <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">{blog.time || (blog.createdAt ? new Date(blog.createdAt).toLocaleDateString() : "")}</p>
                         <DialogTitle className="font-heading text-4xl font-bold leading-tight">
                             {blog.title}
                         </DialogTitle>
                     </div>
 
                     <div className="space-y-6 text-foreground/80 leading-relaxed text-lg mb-12">
-                        <p>
-                            In the rapidly evolving landscape of modern software development, {blog.title} has emerged as a cornerstone topic. This article explores the intricate details and background context that make it so significant in today's tech ecosystem.
-                        </p>
-                        <p>
-                            Our deep dive into the architecture and implementation strategies reveals how performance and safety can coexist in high-pressure environments. Whether you're a seasoned professional or just starting out, these insights will help you navigate the complexities of contemporary engineering.
-                        </p>
-                        <p>
-                            When we look at the data from the past eighteen months, the trend becomes undeniable. Teams that adopt these paradigms report a 40% increase in deployment frequency and a significantly lower mean time to recovery. It's not just about the code; it's about the culture of excellence that these tools foster.
-                        </p>
-                        <p>
-                            Furthermore, the community support surrounding this ecosystem is unparalleled. Open-source contributors from across the globe are constantly pushing the boundaries of what's possible, ensuring that the documentation and utility libraries remain state-of-the-art.
-                        </p>
-                        <p className="bg-muted/30 p-6 border-l-4 border-primary italic rounded-r-lg">
-                            "The shift towards more robust, type-safe development isn't just a preference—it's a necessity for the scale of systems we're building today."
-                        </p>
-                        <p>
-                            As we move into the next quarter, we expect to see even more integration between these systems and the broader cloud-native landscape. The future is bright, and those who stay ahead of the curve will be well-positioned to lead the next wave of digital transformation.
-                        </p>
-                        <p>
-                            In conclusion, staying informed about {blog.title} is no longer optional for serious developers. It is a fundamental requirement for anyone looking to build robust, scalable, and maintainable systems in the modern era. Thank you for reading, and we look forward to hearing your thoughts in the comments below.
-                        </p>
+                        {blog.content ? (
+                            <p className="whitespace-pre-wrap">{blog.content}</p>
+                        ) : (
+                            <>
+                                <p>
+                                    In the rapidly evolving landscape of modern software development, {blog.title} has emerged as a cornerstone topic. This article explores the intricate details and background context that make it so significant in today's tech ecosystem.
+                                </p>
+                                <p>
+                                    Our deep dive into the architecture and implementation strategies reveals how performance and safety can coexist in high-pressure environments. Whether you're a seasoned professional or just starting out, these insights will help you navigate the complexities of contemporary engineering.
+                                </p>
+                                <p>
+                                    When we look at the data from the past eighteen months, the trend becomes undeniable. Teams that adopt these paradigms report a 40% increase in deployment frequency and a significantly lower mean time to recovery. It's not just about the code; it's about the culture of excellence that these tools foster.
+                                </p>
+                                <p className="bg-muted/30 p-6 border-l-4 border-primary italic rounded-r-lg">
+                                    "The shift towards more robust, type-safe development isn't just a preference—it's a necessity for the scale of systems we're building today."
+                                </p>
+                                <p>
+                                    In conclusion, staying informed about {blog.title} is no longer optional for serious developers. It is a fundamental requirement for anyone looking to build robust, scalable, and maintainable systems in the modern era. Thank you for reading, and we look forward to hearing your thoughts in the comments below.
+                                </p>
+                            </>
+                        )}
                     </div>
 
                     {/* Interaction Bar (At the end of content) */}
@@ -180,7 +186,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                                 <div className={cn("p-2 rounded-full transition-colors", liked ? "bg-primary/10" : "group-hover:bg-primary/5")}>
                                     <ThumbsUp className="h-5 w-5" />
                                 </div>
-                                <span className="text-sm font-bold">{likes} Likes</span>
+                                <span className="text-sm font-bold">{blog.likesCount || likes} Likes</span>
                             </button>
 
                             <button
@@ -206,7 +212,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                                 <div className={cn("p-2 rounded-full", showComments ? "bg-primary/10" : "group-hover:bg-primary/5")}>
                                     <MessageCircle className="h-5 w-5" />
                                 </div>
-                                <span className="text-sm font-bold">{comments.length} Comments</span>
+                                <span className="text-sm font-bold">{blog.commentsCount || comments.length} Comments</span>
                             </button>
                         </div>
 
@@ -215,7 +221,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                             className="flex items-center gap-2 text-muted-foreground hover:text-primary group transition-colors font-bold text-sm"
                         >
                             <Share2 className="h-5 w-5" />
-                            Copy Link
+                            <span>{blog.shareCount || 0} Shares</span>
                         </button>
                     </div>
 
@@ -245,72 +251,6 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                                                 </div>
                                             </div>
                                         </div>
-
-                                        {(comment.replies || []).length > 0 && (
-                                            <div className="mt-3 space-y-3">
-                                                {(comment.replies || []).map((reply) => (
-                                                    <div key={reply.id} className="pl-[44px] sm:pl-[52px] group relative flex gap-3 transition-colors mb-2">
-                                                        <Avatar className="mt-0.5 h-8 w-8 shrink-0">
-                                                            <AvatarFallback className="bg-secondary text-[10px] font-semibold text-secondary-foreground border border-border/60">
-                                                                {reply.author.slice(0, 2).toUpperCase()}
-                                                            </AvatarFallback>
-                                                        </Avatar>
-                                                        <div className="min-w-0 flex-1 relative group">
-                                                            <div className="text-[14px] leading-snug break-words">
-                                                                <span className="font-bold text-foreground mr-1.5">{reply.author}</span>
-                                                                {reply.author === "You" && (
-                                                                  <span className="rounded bg-primary/10 px-1 py-0.5 text-[9px] font-bold text-primary mr-1.5 align-middle">YOU</span>
-                                                                )}
-                                                                <span className="text-foreground/90 whitespace-pre-wrap">{reply.text}</span>
-                                                            </div>
-                                                            <div className="mt-1 flex items-center gap-4 text-[12px] font-semibold text-muted-foreground">
-                                                                <span>{reply.time}</span>
-                                                                <button onClick={() => setReplyingTo(comment.id)} className="hover:text-foreground transition-colors">Reply</button>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-
-                                        {replyingTo === comment.id && (
-                                            <div className="mt-2 pl-[44px] sm:pl-[52px]">
-                                                <div className="flex gap-3">
-                                                    <div className="min-w-0 flex-1">
-                                                        <textarea
-                                                            value={replyText}
-                                                            onChange={(e) => setReplyText(e.target.value)}
-                                                            placeholder={`Reply to ${comment.author}...`}
-                                                            className="w-full min-h-[50px] p-3 rounded-xl border border-border/70 bg-background/50 text-[13px] resize-none focus:outline-none focus:border-primary/50"
-                                                            autoFocus
-                                                        />
-                                                        <div className="mt-2 flex items-center justify-end gap-2">
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                className="rounded-full h-7 px-3 text-[11px]"
-                                                                onClick={() => {
-                                                                    setReplyText("");
-                                                                    setReplyingTo(null);
-                                                                }}
-                                                            >
-                                                                Cancel
-                                                            </Button>
-                                                            <Button
-                                                                type="button"
-                                                                size="sm"
-                                                                className="rounded-full h-7 px-4 text-[11px] font-bold"
-                                                                onClick={() => handleAddReply(comment.id)}
-                                                                disabled={!replyText.trim()}
-                                                            >
-                                                                Reply
-                                                            </Button>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
                                     </div>
                                 ))}
                             </div>

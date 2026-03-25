@@ -44,6 +44,7 @@ type ApiBlog = {
   likes?: unknown[] | number;
   dislikes?: unknown[] | number;
   comments?: unknown[] | number;
+  shareCount?: number;
 };
 
 type ApiComment = {
@@ -212,6 +213,7 @@ const normalizeBlog = (blog: ApiBlog, index: number): Post => {
     likesCount: countItems(blog.likes),
     dislikesCount: countItems(blog.dislikes),
     commentsCount: countItems(blog.comments),
+    shareCount: blog.shareCount || 0,
   };
 };
 
@@ -669,7 +671,12 @@ export const toggleBlogLike = async (postId: string) => {
     { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "POST" },
     { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PUT" },
     { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PATCH" },
+    { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PATCH" },
   ]);
+};
+
+export const incrementBlogShare = async (postId: string) => {
+  return runPostMutation([{ url: `${POSTS_API_URL}/incrementShare/${postId}`, method: "POST" }]);
 };
 
 export const createBlogComment = async (postId: string, comment: string) => {

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, createPostShareUrl } from "@/lib/utils";
-import { toggleBlogLike } from "@/lib/posts-api";
+import { toggleBlogLike, incrementBlogShare } from "@/lib/posts-api";
 
 interface Props {
   post: Post;
@@ -30,9 +30,10 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
         likes: post.likesCount,
         dislikes: post.dislikesCount,
         commentsCount: post.commentsCount,
+        shares: post.shareCount,
       })
     );
-  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount]);
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount]);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -68,6 +69,10 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied!");
+      setData(interactions.incrementShares(post.id));
+      if (post.id && !post.id.startsWith("remote-post-")) {
+        await incrementBlogShare(post.id);
+      }
     } catch {
       toast.error("Could not copy link");
     }
@@ -156,14 +161,17 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
             />
           </Button>
 
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleShare}
-            className="rounded-full text-white/80 hover:bg-white/15 hover:text-white"
-          >
-            <Share2 className="h-5 w-5" />
-          </Button>
+          <div className="flex flex-col items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleShare}
+              className="rounded-full text-white/80 hover:bg-white/15 hover:text-white"
+            >
+              <Share2 className="h-5 w-5" />
+            </Button>
+            <span className="text-[10px] font-bold text-white/70">{data.shares || 0}</span>
+          </div>
         </div>
       </div>
 

@@ -52,6 +52,7 @@ export interface Post {
   likesCount?: number;
   dislikesCount?: number;
   commentsCount?: number;
+  shareCount?: number;
 }
 
 const KEYS = {

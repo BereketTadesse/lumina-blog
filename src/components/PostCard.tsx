@@ -31,6 +31,7 @@ import {
   deleteBlogComment,
   extractCreatedComment,
   fetchCommentsByPost,
+  incrementBlogShare,
   toggleBlogLike,
   updateBlogComment,
 } from "@/lib/posts-api";
@@ -70,9 +71,10 @@ export const PostCard = ({
         likes: post.likesCount,
         dislikes: post.dislikesCount,
         commentsCount: post.commentsCount,
+        shares: post.shareCount,
       })
     );
-  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount]);
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount]);
 
   useEffect(() => {
     const sync = (event: Event) => {
@@ -179,6 +181,10 @@ export const PostCard = ({
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard!");
+      setData(interactions.incrementShares(post.id));
+      if (post.id && !post.id.startsWith("remote-post-")) {
+        await incrementBlogShare(post.id);
+      }
     } catch {
       toast.error("Could not copy link");
     }
@@ -427,7 +433,7 @@ export const PostCard = ({
           className="flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
         >
           <Share2 className="h-4 w-4" />
-          <span>Share</span>
+          <span>{data.shares || 0} Shares</span>
         </button>
       </div>
 

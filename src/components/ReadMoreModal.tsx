@@ -34,6 +34,7 @@ import {
   deleteBlogComment,
   extractCreatedComment,
   fetchCommentsByPost,
+  incrementBlogShare,
   toggleBlogLike,
   updateBlogComment,
 } from "@/lib/posts-api";
@@ -195,6 +196,9 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied!");
+      if (post.id && !post.id.startsWith("remote-post-")) {
+        await incrementBlogShare(post.id);
+      }
     } catch {
       toast.error("Could not copy link");
     }
@@ -390,8 +394,9 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
               >
                 <Bookmark className={cn("h-4 w-4", bookmarked && "fill-primary")} />
               </Button>
-              <Button variant="ghost" size="sm" onClick={handleShare}>
+              <Button variant="ghost" size="sm" onClick={handleShare} className="gap-1.5">
                 <Share2 className="h-4 w-4" />
+                <span className="text-xs">{post.shareCount || 0}</span>
               </Button>
             </div>
           </div>
