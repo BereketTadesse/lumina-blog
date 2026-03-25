@@ -20,6 +20,7 @@ import NotFound from "./pages/NotFound";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import PostBySlug from "./pages/PostBySlug";
+import Verify from "./pages/Verify";
 
 const queryClient = new QueryClient();
 
@@ -45,6 +46,7 @@ const App = () => (
             <Route path="/forgot-password" element={<RedirectIfLoggedIn><ForgotPassword /></RedirectIfLoggedIn>} />
             <Route path="/reset-password/:token" element={<RedirectIfLoggedIn><ResetPassword /></RedirectIfLoggedIn>} />
             <Route path="/posts/:slug" element={<PostBySlug />} />
+            <Route path="/verify/:token" element={<Verify />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
