@@ -19,9 +19,10 @@ import {
     Send
 } from "lucide-react";
 import { cn, createPostShareUrl } from "@/lib/utils";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { incrementBlogShare } from "@/lib/posts-api";
+import { incrementBlogShare, toggleBlogLike } from "@/lib/posts-api";
+import { interactions, INTERACTIONS_UPDATED_EVENT } from "@/lib/interactions";
 
 interface BlogDetailModalProps {
     isOpen: boolean;
@@ -30,9 +31,7 @@ interface BlogDetailModalProps {
 }
 
 export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps) => {
-    const [liked, setLiked] = useState(false);
-    const [disliked, setDisliked] = useState(false);
-    const [likes, setLikes] = useState(Math.floor(Math.random() * 500) + 100);
+    const [data, setData] = useState(() => interactions.get(blog?.id || ""));
     const [showComments, setShowComments] = useState(false);
     const [commentText, setCommentText] = useState("");
     const [replyingTo, setReplyingTo] = useState<number | null>(null);
@@ -42,22 +41,52 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
         { id: 2, author: "Sarah Chen", text: "Quality content as always. Looking forward to more.", time: "4h ago", replies: [{ id: 3, author: "You", text: "Glad you liked it!", time: "1h ago" }] }
     ]);
 
+    useEffect(() => {
+        if (blog?.id) {
+            setData(interactions.get(blog.id));
+        }
+    }, [blog?.id, isOpen]);
+
+    useEffect(() => {
+        const sync = () => {
+            if (blog?.id) {
+                setData(interactions.get(blog.id));
+            }
+        };
+        window.addEventListener(INTERACTIONS_UPDATED_EVENT, sync);
+        return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, sync);
+    }, [blog?.id]);
+
     if (!blog) return null;
 
-    const handleLike = () => {
-        if (disliked) setDisliked(false);
-        setLiked(!liked);
-        setLikes(prev => liked ? prev - 1 : prev + 1);
-        toast.success(liked ? "Unliked" : "Liked!");
+    const liked = data.userLiked;
+    const disliked = data.userDisliked;
+    const likes = data.likes;
+
+    const handleLike = async () => {
+        if (!blog.id) return;
+        try {
+            setData(interactions.toggleLike(blog.id));
+            await toggleBlogLike(blog.id);
+        } catch (err) {
+            toast.error("Failed to update like");
+            setData(interactions.get(blog.id));
+        }
     };
 
-    const handleDislike = () => {
-        if (liked) {
-            setLiked(false);
-            setLikes(prev => prev - 1);
+    const handleDislike = async () => {
+        if (!blog.id) return;
+        try {
+            const previous = interactions.get(blog.id);
+            const optimistic = interactions.toggleDislike(blog.id);
+            setData(optimistic);
+            if (previous.userLiked !== optimistic.userLiked) {
+                await toggleBlogLike(blog.id);
+            }
+        } catch (err) {
+            toast.error("Failed to update reaction");
+            setData(interactions.get(blog.id));
         }
-        setDisliked(!disliked);
-        toast.info(disliked ? "Removed dislike" : "Disliked");
     };
 
     const handleShare = async () => {
@@ -186,7 +215,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                                 <div className={cn("p-2 rounded-full transition-colors", liked ? "bg-primary/10" : "group-hover:bg-primary/5")}>
                                     <ThumbsUp className="h-5 w-5" />
                                 </div>
-                                <span className="text-sm font-bold">{blog.likesCount || likes} Likes</span>
+                                <span className="text-sm font-bold">{likes} Likes</span>
                             </button>
 
                             <button
@@ -212,7 +241,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                                 <div className={cn("p-2 rounded-full", showComments ? "bg-primary/10" : "group-hover:bg-primary/5")}>
                                     <MessageCircle className="h-5 w-5" />
                                 </div>
-                                <span className="text-sm font-bold">{blog.commentsCount || comments.length} Comments</span>
+                                <span className="text-sm font-bold">{data.commentsCount || comments.length} Comments</span>
                             </button>
                         </div>
 

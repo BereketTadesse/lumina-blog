@@ -1,80 +1,108 @@
-import { useState } from "react";
+import { ThumbsUp, Sparkles } from "lucide-react";
+import { Post } from "@/lib/storage";
 import { BlogDetailModal } from "./BlogDetailModal";
-
-const RECOMMENDED_BLOGS = [
-  { id: 1, title: "Rust Retting Chaom...", time: "20 hour 6 minutes", img: "https://picsum.photos/seed/rust/100/100" },
-  { id: 2, title: "Rust Izand's Eneram...", time: "97 hyoptimates", img: "https://picsum.photos/seed/izand/100/100" },
-  { id: 3, title: "Rust Marketingscati...", time: "4 applications", img: "https://picsum.photos/seed/market/100/100" },
-  { id: 4, title: "Rust fos Maronode D...", time: "53.9 comments", img: "https://picsum.photos/seed/maro/100/100" },
-  { id: 5, title: "Rust is Best in Pu...", time: "301 comments", img: "https://picsum.photos/seed/best/100/100" },
-];
-
-const TRENDING_BLOGS = [
-  { id: 6, title: "Rust in Sanplace in NSRA", time: "12k reads", img: "https://picsum.photos/seed/trend1/100/100" },
-  { id: 7, title: "Rust in feality", time: "8k reads", img: "https://picsum.photos/seed/trend2/100/100" },
-  { id: 8, title: "System Programming 2026", time: "5k reads", img: "https://picsum.photos/seed/trend3/100/100" },
-];
+import { useBlogs, toggleBlogLike } from "@/lib/posts-api";
+import { interactions, INTERACTIONS_UPDATED_EVENT } from "@/lib/interactions";
+import { useEffect, useState } from "react";
 
 export const RightSidebar = () => {
-  const [selectedBlog, setSelectedBlog] = useState<any>(null);
+  const [selectedBlog, setSelectedBlog] = useState<Post | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const { data: allPosts = [] } = useBlogs();
 
-  const openBlog = (blog: any) => {
+  // For "Trending Today", we can sort by likes or just take the most recent ones
+  const trendingPosts = allPosts.slice(0, 5);
+  // For "Recommended", we can take another slice
+  const recommendedPosts = allPosts.slice(5, 10);
+
+  const openBlog = (blog: Post) => {
     setSelectedBlog(blog);
     setModalOpen(true);
   };
 
-  return (
-    <aside className="hidden animate-fade-in space-y-5 lg:block">
-      <div className="space-y-4 rounded-3xl border border-border/70 bg-card/85 p-5 shadow-sm dark:border-white/8 dark:bg-white/[0.04] dark:shadow-[0_18px_45px_rgba(0,0,0,0.32)]">
-        <h2 className="px-1 font-heading text-2xl font-bold text-primary/90">Recommended Blogs</h2>
-        <div className="space-y-3">
-          {RECOMMENDED_BLOGS.map((blog) => (
-            <div
-              key={blog.id}
-              className="group flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 transition-colors hover:bg-accent/40"
-              onClick={() => openBlog(blog)}
-            >
-              <img
-                src={blog.img}
-                alt={blog.title}
-                className="h-14 w-14 rounded-2xl border border-border/50 object-cover shadow-sm ring-primary/20 transition-all group-hover:ring-2"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-semibold leading-tight text-foreground transition-colors group-hover:text-primary">
-                  {blog.title}
-                </p>
-                <p className="mt-1 text-[10px] text-muted-foreground">{blog.time}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+  const handleLike = async (e: React.MouseEvent, postId: string) => {
+    e.stopPropagation();
+    const previous = interactions.get(postId);
+    interactions.toggleLike(postId);
+    try {
+      await toggleBlogLike(postId);
+    } catch (err) {
+      interactions.set(postId, previous);
+      console.error("Failed to toggle like:", err);
+    }
+  };
 
-      <div className="space-y-4 rounded-3xl border border-border/70 bg-card/85 p-5 shadow-sm dark:border-white/8 dark:bg-white/[0.04] dark:shadow-[0_18px_45px_rgba(0,0,0,0.32)]">
-        <h2 className="px-1 font-heading text-2xl font-bold text-primary/90">Trending Blogs</h2>
-        <div className="space-y-3">
-          {TRENDING_BLOGS.map((blog) => (
-            <div
-              key={blog.id}
-              className="group flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 transition-colors hover:bg-accent/40"
-              onClick={() => openBlog(blog)}
-            >
-              <img
-                src={blog.img}
-                alt={blog.title}
-                className="h-14 w-14 rounded-2xl border border-border/50 object-cover shadow-sm ring-primary/20 transition-all group-hover:ring-2"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-semibold leading-tight text-foreground transition-colors group-hover:text-primary">
-                  {blog.title}
-                </p>
-                <p className="mt-1 text-[10px] text-muted-foreground">{blog.time}</p>
+  const SidebarSection = ({ title, posts }: { title: string; posts: Post[] }) => {
+    const [, setTick] = useState(0);
+
+    useEffect(() => {
+      const handleUpdate = () => setTick((t) => t + 1);
+      window.addEventListener(INTERACTIONS_UPDATED_EVENT, handleUpdate);
+      return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, handleUpdate);
+    }, []);
+
+    return (
+      <div className="space-y-6 rounded-[28px] border border-border/70 bg-card/95 p-6 shadow-sm dark:border-white/8 dark:bg-white/[0.04] dark:shadow-[0_24px_60px_rgba(0,0,0,0.34)]">
+        <h2 className="px-1 font-heading text-2xl font-bold text-foreground">
+          {title}
+        </h2>
+        <div className="space-y-6">
+          {posts.map((post) => {
+            const interaction = interactions.get(post.id);
+            const likesDisplay = interaction.likes;
+
+            return (
+              <div
+                key={post.id}
+                className="group flex cursor-pointer items-start gap-4 transition-all hover:scale-[1.02]"
+                onClick={() => openBlog(post)}
+              >
+                <div className="relative shrink-0">
+                  <img
+                    src={post.coverImage}
+                    alt={post.title}
+                    className="h-[72px] w-[72px] rounded-2xl border border-border/50 object-cover shadow-sm transition-all group-hover:ring-2 group-hover:ring-primary/40"
+                  />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <h3 className="line-clamp-2 text-[15px] font-bold leading-[1.3] text-foreground transition-colors group-hover:text-primary">
+                    {post.title}
+                  </h3>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={(e) => handleLike(e, post.id)}
+                      className="flex items-center gap-1 text-[11px] font-bold text-muted-foreground/80 transition-colors hover:text-primary active:scale-95"
+                    >
+                      <ThumbsUp className={`h-3.5 w-3.5 ${interaction.userLiked ? 'fill-primary text-primary' : ''}`} />
+                      <span>{likesDisplay}</span>
+                    </button>
+                    <div className="flex items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-primary">
+                      <Sparkles className="h-2.5 w-2.5" />
+                      <span>TRENDING</span>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
+          {posts.length === 0 && (
+            <p className="px-1 text-sm text-muted-foreground italic">No posts found.</p>
+          )}
         </div>
       </div>
+    );
+  };
+
+  return (
+    <aside className="hidden animate-fade-in space-y-6 lg:block">
+      {trendingPosts.length > 0 && (
+        <SidebarSection title="Trending Today" posts={trendingPosts} />
+      )}
+      
+      {recommendedPosts.length > 0 && (
+        <SidebarSection title="Recommended" posts={recommendedPosts} />
+      )}
 
       <BlogDetailModal
         isOpen={modalOpen}

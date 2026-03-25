@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useRef, useState, useEffect, type ChangeEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -8,12 +8,12 @@ import { CreatePostModal } from "@/components/CreatePostModal";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { cn } from "@/lib/utils";
 import { storage, type Post } from "@/lib/storage";
-import { useBlogs } from "@/lib/posts-api";
+import { useBlogs, toggleBlogLike } from "@/lib/posts-api";
+import { interactions, INTERACTIONS_UPDATED_EVENT } from "@/lib/interactions";
 import {
   Bell,
   Calendar,
   CircleHelp,
-  Eye,
   Home,
   LineChart,
   LogOut,
@@ -24,6 +24,7 @@ import {
   Shield,
   Sparkles,
   SquarePen,
+  ThumbsUp,
   Upload,
   User,
 } from "lucide-react";
@@ -40,6 +41,14 @@ const Profile = () => {
   const profile = storage.getProfile();
   const [editing, setEditing] = useState(false);
   const [search, setSearch] = useState("");
+  const [, setInteractionVersion] = useState(0);
+
+  useEffect(() => {
+    const handleUpdate = () => setInteractionVersion((v) => v + 1);
+    window.addEventListener(INTERACTIONS_UPDATED_EVENT, handleUpdate);
+    return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, handleUpdate);
+  }, []);
+
   const [profileImage, setProfileImage] = useState(storage.getProfileImage());
   const [bio, setBio] = useState(storage.getBio());
   const [form, setForm] = useState({
@@ -513,9 +522,54 @@ const formatCompactNumber = (value: number) => {
 };
 
 function TrendingPostItem({ post }: { post: Post }) {
+  const [interaction, setInteraction] = useState(() => ({
+    likes: post.likesCount ?? 0,
+    dislikes: post.dislikesCount ?? 0,
+    commentsCount: post.commentsCount ?? 0,
+    shares: post.shareCount ?? 0,
+    userLiked: post.userLiked ?? false,
+    userDisliked: post.userDisliked ?? false,
+    comments: [],
+  }));
+  const [reactionPending, setReactionPending] = useState(false);
+  const likesDisplay = interaction.likes;
+
+  useEffect(() => {
+    setInteraction(
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+        shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
+      })
+    );
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
+
+  const handleLike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleLike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      await toggleBlogLike(post.id);
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      console.error("Failed to toggle like:", error);
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
   return (
-    <div className="group flex gap-4">
-      <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg">
+    <div className="group flex cursor-pointer gap-4 transition-all hover:scale-[1.02]">
+      <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-2xl border border-zinc-100 dark:border-white/5">
         <img
           src={post.coverImage}
           alt={post.title}
@@ -523,18 +577,22 @@ function TrendingPostItem({ post }: { post: Post }) {
           loading="lazy"
         />
       </div>
-      <div>
-        <h4 className="mb-2 text-sm font-bold leading-tight transition-colors group-hover:text-primary">
+      <div className="min-w-0 flex-1 space-y-1">
+        <h4 className="line-clamp-2 text-[14px] font-bold leading-tight transition-colors group-hover:text-primary dark:text-[#e1e2eb]">
           {post.title}
         </h4>
-        <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-          <span className="flex items-center gap-1">
-            <Eye className="h-3 w-3" />
-            {formatCompactNumber(Math.max((post.likesCount ?? 0) * 7, 6200))}
-          </span>
-          <span className="flex items-center gap-1">
-            <Sparkles className="h-3 w-3" />
-            Trending
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleLike}
+            className="flex items-center gap-1 text-[10px] font-bold text-zinc-500 transition-colors hover:text-primary dark:text-[#8e9196] dark:hover:text-primary"
+          >
+            <ThumbsUp className={`h-3 w-3 ${interaction.userLiked ? 'fill-primary text-primary' : ''}`} />
+            {formatCompactNumber(likesDisplay)}
+          </button>
+          <span className="flex items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-primary">
+            <Sparkles className="h-2.5 w-2.5" />
+            <span>TRENDING</span>
           </span>
         </div>
       </div>

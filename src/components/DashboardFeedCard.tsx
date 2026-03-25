@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,7 +11,8 @@ import { Post, storage } from "@/lib/storage";
 import { cn, createPostShareUrl } from "@/lib/utils";
 import { Calendar, Ellipsis, MessageCircle, Pencil, Share2, ThumbsUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { incrementBlogShare } from "@/lib/posts-api";
+import { interactions } from "@/lib/interactions";
+import { incrementBlogShare, toggleBlogLike } from "@/lib/posts-api";
 
 interface DashboardFeedCardProps {
   post: Post;
@@ -58,10 +59,79 @@ export const DashboardFeedCard = ({
     year: "numeric",
   });
 
-  const handleShare = async () => {
+  const [interaction, setInteraction] = useState(() => ({
+    likes: post.likesCount ?? 0,
+    dislikes: post.dislikesCount ?? 0,
+    commentsCount: post.commentsCount ?? 0,
+    shares: post.shareCount ?? 0,
+    userLiked: post.userLiked ?? false,
+    userDisliked: post.userDisliked ?? false,
+    comments: [],
+  }));
+  const [reactionPending, setReactionPending] = useState(false);
+  const likesDisplay = interaction.likes;
+
+  useEffect(() => {
+    setInteraction(
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+        shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
+      })
+    );
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
+
+  const handleLike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleLike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      await toggleBlogLike(post.id);
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update like.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
+  const handleDislike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleDislike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      if (previous.userLiked !== optimistic.userLiked) {
+        await toggleBlogLike(post.id);
+      }
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update reaction.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
+  const handleShare = async (e?: React.MouseEvent) => {
+    e?.stopPropagation();
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard.");
+      interactions.incrementShares(post.id);
       if (post.id && !post.id.startsWith("remote-post-")) {
         await incrementBlogShare(post.id);
       }
@@ -103,10 +173,21 @@ export const DashboardFeedCard = ({
 
             <div className="mt-5 flex items-center justify-between">
               <div className="flex gap-4 text-slate-500 dark:text-[#c4c6cc]">
-                <button type="button" onClick={() => onOpen(post)} className="transition-colors hover:text-[#4ae183]">
-                  <ThumbsUp className="h-4 w-4" />
+                <button
+                  type="button"
+                  onClick={handleLike}
+                  className={cn("transition-colors hover:text-[#4ae183]", interaction.userLiked && "text-[#4ae183]")}
+                >
+                  <ThumbsUp className={cn("h-4 w-4", interaction.userLiked && "fill-[#4ae183]")} />
                 </button>
-                <button type="button" onClick={() => onOpen(post)} className="transition-colors hover:text-[#47d6ff]">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpen(post);
+                  }}
+                  className="transition-colors hover:text-[#47d6ff]"
+                >
                   <MessageCircle className="h-4 w-4" />
                 </button>
               </div>
@@ -195,17 +276,28 @@ export const DashboardFeedCard = ({
 
       <div className="flex items-center justify-between border-t border-slate-200 p-5 dark:border-white/5">
         <div className="flex items-center gap-6">
-          <button type="button" onClick={() => onOpen(post)} className="group flex items-center gap-2 transition-transform active:scale-95">
-            <ThumbsUp className="h-4 w-4 text-slate-500 transition-colors group-hover:text-[#4ae183] dark:text-[#c4c6cc]" />
-            <span className="text-xs text-slate-500 dark:text-[#c4c6cc]">{post.likesCount ?? 0}</span>
+          <button
+            type="button"
+            onClick={handleLike}
+            className={cn("group flex items-center gap-2 transition-transform active:scale-95", interaction.userLiked && "text-[#4ae183]")}
+          >
+            <ThumbsUp className={cn("h-4 w-4 text-slate-500 transition-colors group-hover:text-[#4ae183] dark:text-[#c4c6cc]", interaction.userLiked && "text-[#4ae183] fill-[#4ae183]")} />
+            <span className="text-xs">{likesDisplay}</span>
           </button>
-          <button type="button" onClick={() => onOpen(post)} className="group flex items-center gap-2 transition-transform active:scale-95">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen(post);
+            }}
+            className="group flex items-center gap-2 transition-transform active:scale-95"
+          >
             <MessageCircle className="h-4 w-4 text-slate-500 transition-colors group-hover:text-[#47d6ff] dark:text-[#c4c6cc]" />
             <span className="text-xs text-slate-500 dark:text-[#c4c6cc]">{post.commentsCount ?? 0}</span>
           </button>
           <button type="button" onClick={handleShare} className="group flex items-center gap-2 transition-transform active:scale-95">
             <Share2 className="h-4 w-4 text-slate-500 transition-colors group-hover:text-[#6bfe9c] dark:text-[#c4c6cc]" />
-            <span className="text-xs text-slate-500 dark:text-[#c4c6cc]">{post.shareCount || 0}</span>
+            <span className="text-xs text-slate-500 dark:text-[#c4c6cc]">{interaction.shares || post.shareCount || 0}</span>
           </button>
         </div>
         <button type="button" onClick={() => onOpen(post)} className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-500 transition-colors hover:text-[#4ae183] dark:text-[#8e9196]">

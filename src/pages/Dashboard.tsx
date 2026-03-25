@@ -3,9 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { CreatePostModal } from "@/components/CreatePostModal";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { EditPostModal } from "@/components/EditPostModal";
+import { CommentItem } from "@/components/CommentItem";
 import { Post, storage } from "@/lib/storage";
-import { deleteBlogPost, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs } from "@/lib/posts-api";
-import { INTERACTIONS_UPDATED_EVENT, interactions } from "@/lib/interactions";
+import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, toggleBlogLike } from "@/lib/posts-api";
+import { INTERACTIONS_UPDATED_EVENT, interactions, type PostInteractions } from "@/lib/interactions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDebounce } from "@/hooks/use-debounce";
 import {
@@ -27,13 +28,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
+import { cn, createPostShareUrl } from "@/lib/utils";
 import {
   Bell,
   BookOpen,
   CircleHelp,
   Ellipsis,
-  Eye,
   Heart,
   Home,
   LineChart,
@@ -628,9 +628,166 @@ const getAuthorMeta = (post: Post) => {
   return { authorName, authorImage, initials };
 };
 
+const countComments = (comments: PostInteractions["comments"]): number =>
+  comments.reduce((total, comment) => total + 1 + countComments(comment.replies ?? []), 0);
+
+function InlineComments({ comments, loading }: { comments: PostInteractions["comments"]; loading: boolean }) {
+  const currentUser = storage.getUser();
+  const currentUsername = currentUser?.username;
+  const currentUserId = currentUser?.id;
+
+  return (
+    <div className="border-t border-slate-200 bg-slate-50/80 p-5 dark:border-white/5 dark:bg-[#171a20]">
+      {loading ? (
+        <p className="text-sm text-slate-500 dark:text-[#8e9196]">Loading comments...</p>
+      ) : comments.length > 0 ? (
+        <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+          {comments.map((comment) => (
+            <CommentItem
+              key={comment.id}
+              comment={comment}
+              currentUsername={currentUsername}
+              currentUserId={currentUserId}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-slate-500 dark:text-[#8e9196]">No comments yet.</p>
+      )}
+    </div>
+  );
+}
+
+
 function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
   const { authorName, authorImage, initials } = getAuthorMeta(post);
-  const commentCount = getDisplayCommentCount(post);
+  const [interaction, setInteraction] = useState(() => ({
+    likes: post.likesCount ?? 0,
+    dislikes: post.dislikesCount ?? 0,
+    commentsCount: post.commentsCount ?? 0,
+    shares: post.shareCount ?? 0,
+    userLiked: post.userLiked ?? false,
+    userDisliked: post.userDisliked ?? false,
+    comments: [],
+  }));
+  const [reactionPending, setReactionPending] = useState(false);
+  const [showComments, setShowComments] = useState(false);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const likesDisplay = interaction.likes;
+  const commentCount = interaction.commentsCount;
+
+  useEffect(() => {
+    setInteraction(
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+        shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
+      })
+    );
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
+
+  useEffect(() => {
+    if (!showComments || commentsLoaded) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadComments = async () => {
+      try {
+        setCommentsLoading(true);
+        const comments = await fetchCommentsByPost(post.id);
+        if (cancelled) return;
+
+        setInteraction(
+          interactions.syncCounts(post.id, {
+            likes: post.likesCount,
+            dislikes: post.dislikesCount,
+            commentsCount: countComments(comments),
+            comments,
+            shares: post.shareCount,
+            userLiked: post.userLiked,
+            userDisliked: post.userDisliked,
+          })
+        );
+        setCommentsLoaded(true);
+      } catch {
+        if (!cancelled) {
+          setCommentsLoaded(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setCommentsLoading(false);
+        }
+      }
+    };
+
+    void loadComments();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked, showComments]);
+
+  const handleLike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleLike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      await toggleBlogLike(post.id);
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update like.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
+  const handleDislike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleDislike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      if (previous.userLiked !== optimistic.userLiked) {
+        await toggleBlogLike(post.id);
+      }
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update reaction.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
+  const handleShare = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(createPostShareUrl(post));
+      toast.success("Link copied to clipboard!");
+      interactions.incrementShares(post.id);
+      if (post.id && !post.id.startsWith("remote-post-")) {
+        await incrementBlogShare(post.id);
+      }
+    } catch {
+      toast.error("Could not copy link");
+    }
+  };
 
   return (
     <article className="group overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
@@ -672,31 +829,174 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
         <p className="mt-4 text-lg leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
 
         <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-semibold text-zinc-500 dark:text-[#c4c6cc]">
-          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
-            <ThumbsUp className="h-5 w-5" />
-            {post.likesCount ?? 0} Likes
+          <button
+            type="button"
+            onClick={handleLike}
+            className={cn("flex items-center gap-2 transition-colors hover:text-primary", interaction.userLiked && "text-primary")}
+          >
+            <ThumbsUp className={cn("h-5 w-5", interaction.userLiked && "fill-primary")} />
+            {formatCompactNumber(likesDisplay)}{" "}
+            <span className="opacity-0 w-0 group-hover:opacity-100 group-hover:w-auto transition-all">Likes</span>
           </button>
-          <button type="button" className="flex items-center gap-2 transition-colors hover:text-red-500">
-            <ThumbsDown className="h-5 w-5" />
+          <button
+            type="button"
+            onClick={handleDislike}
+            className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
+          >
+            <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
             Dislike
           </button>
-          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowComments((value) => !value);
+            }}
+            className="flex items-center gap-2 transition-colors hover:text-primary"
+          >
             <MessageCircle className="h-5 w-5" />
             {commentCount} Comments
           </button>
-          <button type="button" className="flex items-center gap-2 transition-colors hover:text-primary">
+          <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
             <Share2 className="h-5 w-5" />
             Share
           </button>
         </div>
       </div>
+      {showComments && <InlineComments comments={interaction.comments} loading={commentsLoading} />}
     </article>
   );
 }
 
 function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpen: (post: Post) => void; compact?: boolean }) {
   const { authorName, authorImage } = getAuthorMeta(post);
-  const commentCount = getDisplayCommentCount(post);
+  const [interaction, setInteraction] = useState(() => ({
+    likes: post.likesCount ?? 0,
+    dislikes: post.dislikesCount ?? 0,
+    commentsCount: post.commentsCount ?? 0,
+    shares: post.shareCount ?? 0,
+    userLiked: post.userLiked ?? false,
+    userDisliked: post.userDisliked ?? false,
+    comments: [],
+  }));
+  const [reactionPending, setReactionPending] = useState(false);
+  const [showComments, setShowComments] = useState(false);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const likesDisplay = interaction.likes;
+  const commentCount = interaction.commentsCount;
+
+  useEffect(() => {
+    setInteraction(
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+        shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
+      })
+    );
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
+
+  useEffect(() => {
+    if (!showComments || commentsLoaded) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadComments = async () => {
+      try {
+        setCommentsLoading(true);
+        const comments = await fetchCommentsByPost(post.id);
+        if (cancelled) return;
+
+        setInteraction(
+          interactions.syncCounts(post.id, {
+            likes: post.likesCount,
+            dislikes: post.dislikesCount,
+            commentsCount: countComments(comments),
+            comments,
+            shares: post.shareCount,
+            userLiked: post.userLiked,
+            userDisliked: post.userDisliked,
+          })
+        );
+        setCommentsLoaded(true);
+      } catch {
+        if (!cancelled) {
+          setCommentsLoaded(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setCommentsLoading(false);
+        }
+      }
+    };
+
+    void loadComments();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked, showComments]);
+
+  const handleLike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleLike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      await toggleBlogLike(post.id);
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update like.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
+  const handleDislike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleDislike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      if (previous.userLiked !== optimistic.userLiked) {
+        await toggleBlogLike(post.id);
+      }
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update reaction.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
+  const handleShare = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(createPostShareUrl(post));
+      toast.success("Link copied to clipboard!");
+      interactions.incrementShares(post.id);
+      if (post.id && !post.id.startsWith("remote-post-")) {
+        await incrementBlogShare(post.id);
+      }
+    } catch {
+      toast.error("Could not copy link");
+    }
+  };
 
   return (
     <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
@@ -745,30 +1045,172 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
         <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
 
         <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-semibold text-zinc-500 dark:text-[#c4c6cc]">
-          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
-            <ThumbsUp className="h-5 w-5" />
-            {post.likesCount ?? 0} Likes
+          <button
+            type="button"
+            onClick={handleLike}
+            className={cn("flex items-center gap-2 transition-colors hover:text-primary", interaction.userLiked && "text-primary")}
+          >
+            <ThumbsUp className={cn("h-5 w-5", interaction.userLiked && "fill-primary")} />
+            {formatCompactNumber(likesDisplay)} Likes
           </button>
-          <button type="button" className="flex items-center gap-2 transition-colors hover:text-red-500">
-            <ThumbsDown className="h-5 w-5" />
+          <button
+            type="button"
+            onClick={handleDislike}
+            className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
+          >
+            <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
             Dislike
           </button>
-          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowComments((value) => !value);
+            }}
+            className="flex items-center gap-2 transition-colors hover:text-primary"
+          >
             <MessageCircle className="h-5 w-5" />
             {commentCount} Comments
           </button>
-          <button type="button" className="flex items-center gap-2 transition-colors hover:text-primary">
+          <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
             <Share2 className="h-5 w-5" />
             Share
           </button>
         </div>
       </div>
+      {showComments && <InlineComments comments={interaction.comments} loading={commentsLoading} />}
     </article>
   );
 }
 
 function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
-  const commentCount = getDisplayCommentCount(post);
+  const [interaction, setInteraction] = useState(() => ({
+    likes: post.likesCount ?? 0,
+    dislikes: post.dislikesCount ?? 0,
+    commentsCount: post.commentsCount ?? 0,
+    shares: post.shareCount ?? 0,
+    userLiked: post.userLiked ?? false,
+    userDisliked: post.userDisliked ?? false,
+    comments: [],
+  }));
+  const [reactionPending, setReactionPending] = useState(false);
+  const [showComments, setShowComments] = useState(false);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const likesDisplay = interaction.likes;
+  const commentCount = interaction.commentsCount;
+
+  useEffect(() => {
+    setInteraction(
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+        shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
+      })
+    );
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
+
+  useEffect(() => {
+    if (!showComments || commentsLoaded) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadComments = async () => {
+      try {
+        setCommentsLoading(true);
+        const comments = await fetchCommentsByPost(post.id);
+        if (cancelled) return;
+
+        setInteraction(
+          interactions.syncCounts(post.id, {
+            likes: post.likesCount,
+            dislikes: post.dislikesCount,
+            commentsCount: countComments(comments),
+            comments,
+            shares: post.shareCount,
+            userLiked: post.userLiked,
+            userDisliked: post.userDisliked,
+          })
+        );
+        setCommentsLoaded(true);
+      } catch {
+        if (!cancelled) {
+          setCommentsLoaded(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setCommentsLoading(false);
+        }
+      }
+    };
+
+    void loadComments();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked, showComments]);
+
+  const handleLike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleLike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      await toggleBlogLike(post.id);
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update like.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
+  const handleDislike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleDislike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      if (previous.userLiked !== optimistic.userLiked) {
+        await toggleBlogLike(post.id);
+      }
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update reaction.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
+  const handleShare = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(createPostShareUrl(post));
+      toast.success("Link copied to clipboard!");
+      interactions.incrementShares(post.id);
+      if (post.id && !post.id.startsWith("remote-post-")) {
+        await incrementBlogShare(post.id);
+      }
+    } catch {
+      toast.error("Could not copy link");
+    }
+  };
 
   return (
     <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
@@ -784,48 +1226,113 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
         </button>
         <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
         <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-semibold text-zinc-500 dark:text-[#c4c6cc]">
-          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
-            <ThumbsUp className="h-5 w-5" />
-            {post.likesCount ?? 0} Likes
+          <button
+            type="button"
+            onClick={handleLike}
+            className={cn("flex items-center gap-2 transition-colors hover:text-primary", interaction.userLiked && "text-primary")}
+          >
+            <ThumbsUp className={cn("h-5 w-5", interaction.userLiked && "fill-primary")} />
+            {formatCompactNumber(likesDisplay)} Likes
           </button>
-          <button type="button" className="flex items-center gap-2 transition-colors hover:text-red-500">
-            <ThumbsDown className="h-5 w-5" />
+          <button
+            type="button"
+            onClick={handleDislike}
+            className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
+          >
+            <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
             Dislike
           </button>
-          <button type="button" onClick={() => onOpen(post)} className="flex items-center gap-2 transition-colors hover:text-primary">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowComments((value) => !value);
+            }}
+            className="flex items-center gap-2 transition-colors hover:text-primary"
+          >
             <MessageCircle className="h-5 w-5" />
             {commentCount} Comments
           </button>
-          <button type="button" className="flex items-center gap-2 transition-colors hover:text-primary">
+          <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
             <Share2 className="h-5 w-5" />
             Share
           </button>
         </div>
       </div>
+      {showComments && <InlineComments comments={interaction.comments} loading={commentsLoading} />}
     </article>
   );
 }
 
 function TrendingPostItem({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
+  const [interaction, setInteraction] = useState(() => ({
+    likes: post.likesCount ?? 0,
+    dislikes: post.dislikesCount ?? 0,
+    commentsCount: post.commentsCount ?? 0,
+    shares: post.shareCount ?? 0,
+    userLiked: post.userLiked ?? false,
+    userDisliked: post.userDisliked ?? false,
+    comments: [],
+  }));
+  const [reactionPending, setReactionPending] = useState(false);
+  const likesDisplay = interaction.likes;
+
+  useEffect(() => {
+    setInteraction(
+      interactions.syncCounts(post.id, {
+        likes: post.likesCount,
+        dislikes: post.dislikesCount,
+        commentsCount: post.commentsCount,
+        shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
+      })
+    );
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
+
+  const handleLike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (reactionPending) return;
+
+    const previous = interactions.get(post.id);
+    const optimistic = interactions.toggleLike(post.id);
+    setInteraction(optimistic);
+    setReactionPending(true);
+
+    try {
+      await toggleBlogLike(post.id);
+    } catch (error) {
+      interactions.set(post.id, previous);
+      setInteraction(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to update like.");
+    } finally {
+      setReactionPending(false);
+    }
+  };
+
   return (
-    <button type="button" onClick={() => onOpen(post)} className="group flex w-full gap-4 text-left">
-      <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg">
+    <div onClick={() => onOpen(post)} className="group flex w-full cursor-pointer gap-4 text-left transition-all hover:scale-[1.02]">
+      <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-2xl border border-zinc-100 dark:border-white/5">
         <img src={post.coverImage} alt={post.title} className="h-full w-full object-cover transition-transform group-hover:scale-110" loading="lazy" />
       </div>
-      <div>
-        <h4 className="mb-2 text-sm font-bold leading-tight transition-colors group-hover:text-primary">{post.title}</h4>
-        <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-          <span className="flex items-center gap-1">
-            <Eye className="h-3 w-3" />
-            {formatCompactNumber(Math.max((post.likesCount ?? 0) * 7, 6200))}
-          </span>
-          <span className="flex items-center gap-1">
-            <Sparkles className="h-3 w-3" />
-            Trending
+      <div className="min-w-0 flex-1 space-y-1">
+        <h4 className="line-clamp-2 text-[14px] font-bold leading-tight transition-colors group-hover:text-primary dark:text-[#e1e2eb]">{post.title}</h4>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleLike}
+            className="flex items-center gap-1 text-[10px] font-bold text-zinc-500 transition-colors hover:text-primary dark:text-[#8e9196] dark:hover:text-primary"
+          >
+            <ThumbsUp className={`h-3 w-3 ${interaction.userLiked ? "fill-primary text-primary" : ""}`} />
+            {formatCompactNumber(likesDisplay)}
+          </button>
+          <span className="flex items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-primary">
+            <Sparkles className="h-2.5 w-2.5" />
+            <span>TRENDING</span>
           </span>
         </div>
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -873,7 +1380,7 @@ const MyPostCard = ({
     day: "numeric",
     year: "numeric",
   });
-  const likes = `${Math.max(post.likesCount ?? 0, interactions.get(post.id).likes ?? 0)}`;
+  const likes = `${interactions.get(post.id).likes}`;
   const comments = `${getDisplayCommentCount(post)}`;
 
   return (

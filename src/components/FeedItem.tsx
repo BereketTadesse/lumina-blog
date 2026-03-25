@@ -31,9 +31,11 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
         dislikes: post.dislikesCount,
         commentsCount: post.commentsCount,
         shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
       })
     );
-  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount]);
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userLiked, post.userDisliked]);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -46,7 +48,8 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
   const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
 
-  const handleLike = async () => {
+  const handleLike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
     if (reactionPending) return;
 
     const previous = interactions.get(post.id);
@@ -65,7 +68,8 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
     }
   };
 
-  const handleShare = async () => {
+  const handleShare = async (e: React.MouseEvent) => {
+    e.stopPropagation();
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied!");

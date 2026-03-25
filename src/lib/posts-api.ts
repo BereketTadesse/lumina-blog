@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Post } from "@/lib/storage";
+import { Post, storage } from "@/lib/storage";
 import { Comment, interactions } from "@/lib/interactions";
 
 const BLOGS_API_URL = "https://weg-blog.onrender.com/api/posts/getAllBlogs";
@@ -187,10 +187,20 @@ const toAuthorProfileImage = (blog: ApiBlog) => {
 const normalizeBlog = (blog: ApiBlog, index: number): Post => {
   const content = blog.content || "";
   const tags = asStringArray(blog.tags);
+  const currentUser = storage.getUser();
+  const currentUserId = currentUser?.id || "";
 
   if (tags.length === 0 && blog.category) {
     tags.push(blog.category);
   }
+
+  const isLiked = Array.isArray(blog.likes) 
+    ? blog.likes.some(u => (typeof u === 'string' ? u : (u as any)?._id || (u as any)?.id) === currentUserId)
+    : false;
+  
+  const isDisliked = Array.isArray(blog.dislikes)
+    ? blog.dislikes.some(u => (typeof u === 'string' ? u : (u as any)?._id || (u as any)?.id) === currentUserId)
+    : false;
 
   return {
     id: blog._id || blog.id || `remote-post-${index}`,
@@ -214,6 +224,8 @@ const normalizeBlog = (blog: ApiBlog, index: number): Post => {
     dislikesCount: countItems(blog.dislikes),
     commentsCount: countItems(blog.comments),
     shareCount: blog.shareCount || 0,
+    userLiked: isLiked,
+    userDisliked: isDisliked,
   };
 };
 
@@ -583,6 +595,9 @@ const prefetchCommentsForPosts = (posts: Post[]) => {
         interactions.syncCounts(post.id, {
           likes: post.likesCount,
           dislikes: post.dislikesCount,
+          shares: post.shareCount,
+          userLiked: post.userLiked,
+          userDisliked: post.userDisliked,
           commentsCount: countNormalizedComments(comments),
           comments,
         });
@@ -591,6 +606,9 @@ const prefetchCommentsForPosts = (posts: Post[]) => {
         interactions.syncCounts(post.id, {
           likes: post.likesCount,
           dislikes: post.dislikesCount,
+          shares: post.shareCount,
+          userLiked: post.userLiked,
+          userDisliked: post.userDisliked,
           commentsCount: post.commentsCount,
         });
       } finally {
@@ -620,6 +638,9 @@ const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
         likes: post.likesCount,
         dislikes: post.dislikesCount,
         commentsCount: post.commentsCount,
+        shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
       });
     });
 

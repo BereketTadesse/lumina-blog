@@ -193,7 +193,15 @@ export const interactions = {
 
   syncCounts(
     postId: string,
-    counts: { likes?: number; dislikes?: number; commentsCount?: number; shares?: number; comments?: Comment[] }
+    counts: { 
+      likes?: number; 
+      dislikes?: number; 
+      commentsCount?: number; 
+      shares?: number; 
+      comments?: Comment[];
+      userLiked?: boolean;
+      userDisliked?: boolean;
+    }
   ): PostInteractions {
     const all = getAll();
     const existing = all[postId] ?? createEmptyPostInteractions();
@@ -204,6 +212,8 @@ export const interactions = {
       likes: counts.likes ?? existing.likes,
       dislikes: counts.dislikes ?? existing.dislikes,
       shares: counts.shares ?? existing.shares ?? 0,
+      userLiked: counts.userLiked ?? existing.userLiked,
+      userDisliked: counts.userDisliked ?? existing.userDisliked,
       commentsCount: counts.commentsCount ?? countComments(nextComments),
       comments: nextComments,
     };

@@ -72,9 +72,11 @@ export const PostCard = ({
         dislikes: post.dislikesCount,
         commentsCount: post.commentsCount,
         shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
       })
     );
-  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount]);
+  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userLiked, post.userDisliked]);
 
   useEffect(() => {
     const sync = (event: Event) => {
@@ -137,7 +139,8 @@ export const PostCard = ({
     year: "numeric",
   });
 
-  const handleLike = async () => {
+  const handleLike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
     if (reactionPending) return;
 
     const previous = interactions.get(post.id);
@@ -156,7 +159,8 @@ export const PostCard = ({
     }
   };
 
-  const handleDislike = async () => {
+  const handleDislike = async (e: React.MouseEvent) => {
+    e.stopPropagation();
     if (reactionPending) return;
 
     const previous = interactions.get(post.id);
@@ -177,7 +181,8 @@ export const PostCard = ({
     }
   };
 
-  const handleShare = async () => {
+  const handleShare = async (e: React.MouseEvent) => {
+    e.stopPropagation();
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard!");

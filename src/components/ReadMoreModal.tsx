@@ -71,6 +71,9 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
         likes: post.likesCount,
         dislikes: post.dislikesCount,
         commentsCount: post.commentsCount,
+        shares: post.shareCount,
+        userLiked: post.userLiked,
+        userDisliked: post.userDisliked,
       })
     );
     setCommentText("");
@@ -93,6 +96,9 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
         const nextData = interactions.syncCounts(post.id, {
           likes: post.likesCount,
           dislikes: post.dislikesCount,
+          shares: post.shareCount,
+          userLiked: post.userLiked,
+          userDisliked: post.userDisliked,
           commentsCount: countComments(comments),
           comments,
         });
