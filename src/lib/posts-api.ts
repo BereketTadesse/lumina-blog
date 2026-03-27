@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Post, storage } from "@/lib/storage";
 import { Comment, interactions } from "@/lib/interactions";
 
@@ -80,6 +80,17 @@ type ApiComment = {
   replies?: ApiComment[];
   children?: ApiComment[];
   replyCount?: number;
+};
+
+type BlogsPage = {
+  posts: Post[];
+  nextCursor: string | null;
+  hasMore: boolean;
+};
+
+type FeedPostsPage = {
+  posts: Post[];
+  hasNextPage: boolean;
 };
 
 type ImageCandidate =
@@ -256,6 +267,98 @@ const extractBlogs = (payload: unknown): ApiBlog[] => {
   }
 
   return [];
+};
+
+const toCursorValue = (value: unknown): string | null => {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalized = value.trim();
+  return normalized.length > 0 ? normalized : null;
+};
+
+const extractNextCursor = (payload: unknown): string | null => {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const data = payload as Record<string, unknown>;
+  const directCandidates = [
+    data.nextCursor,
+    data.next_cursor,
+    data.nextPageCursor,
+    data.next_page_cursor,
+  ];
+  const nestedCandidates = [data.pagination, data.pageInfo, data.page_info, data.meta];
+
+  for (const candidate of directCandidates) {
+    const cursor = toCursorValue(candidate);
+    if (cursor) {
+      return cursor;
+    }
+  }
+
+  for (const candidate of nestedCandidates) {
+    if (!candidate || typeof candidate !== "object") {
+      continue;
+    }
+
+    const nested = candidate as Record<string, unknown>;
+    const cursorCandidates = [
+      nested.nextCursor,
+      nested.next_cursor,
+      nested.nextPageCursor,
+      nested.next_page_cursor,
+    ];
+
+    for (const cursorCandidate of cursorCandidates) {
+      const cursor = toCursorValue(cursorCandidate);
+      if (cursor) {
+        return cursor;
+      }
+    }
+  }
+
+  return null;
+};
+
+const extractHasMore = (payload: unknown, nextCursor: string | null): boolean => {
+  if (!payload || typeof payload !== "object") {
+    return Boolean(nextCursor);
+  }
+
+  const data = payload as Record<string, unknown>;
+  const directCandidates = [data.hasMore, data.has_more, data.hasNextPage, data.has_next_page];
+  const nestedCandidates = [data.pagination, data.pageInfo, data.page_info, data.meta];
+
+  for (const candidate of directCandidates) {
+    if (typeof candidate === "boolean") {
+      return candidate;
+    }
+  }
+
+  for (const candidate of nestedCandidates) {
+    if (!candidate || typeof candidate !== "object") {
+      continue;
+    }
+
+    const nested = candidate as Record<string, unknown>;
+    const hasMoreCandidates = [
+      nested.hasMore,
+      nested.has_more,
+      nested.hasNextPage,
+      nested.has_next_page,
+    ];
+
+    for (const hasMoreCandidate of hasMoreCandidates) {
+      if (typeof hasMoreCandidate === "boolean") {
+        return hasMoreCandidate;
+      }
+    }
+  }
+
+  return Boolean(nextCursor);
 };
 
 const extractComments = (payload: unknown): ApiComment[] => {
@@ -651,6 +754,177 @@ const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
   }
 };
 
+const syncPostsWithInteractions = (posts: Post[]) => {
+  posts.forEach((post) => {
+    interactions.syncCounts(post.id, {
+      likes: post.likesCount,
+      dislikes: post.dislikesCount,
+      commentsCount: post.commentsCount,
+      shares: post.shareCount,
+      userLiked: post.userLiked,
+      userDisliked: post.userDisliked,
+    });
+  });
+
+  prefetchCommentsForPosts(posts);
+};
+
+const normalizeBlogsPayload = (payload: unknown) => {
+  const posts = extractBlogs(payload).map(normalizeBlog);
+  syncPostsWithInteractions(posts);
+  return posts;
+};
+
+const extractExplicitHasMore = (payload: unknown): boolean | undefined => {
+  if (!payload || typeof payload !== "object") {
+    return undefined;
+  }
+
+  const data = payload as Record<string, unknown>;
+  const directCandidates = [data.hasMore, data.has_more, data.hasNextPage, data.has_next_page];
+  const nestedCandidates = [data.pagination, data.pageInfo, data.page_info, data.meta];
+
+  for (const candidate of directCandidates) {
+    if (typeof candidate === "boolean") {
+      return candidate;
+    }
+  }
+
+  for (const candidate of nestedCandidates) {
+    if (!candidate || typeof candidate !== "object") {
+      continue;
+    }
+
+    const nested = candidate as Record<string, unknown>;
+    const hasMoreCandidates = [
+      nested.hasMore,
+      nested.has_more,
+      nested.hasNextPage,
+      nested.has_next_page,
+    ];
+
+    for (const hasMoreCandidate of hasMoreCandidates) {
+      if (typeof hasMoreCandidate === "boolean") {
+        return hasMoreCandidate;
+      }
+    }
+  }
+
+  return undefined;
+};
+
+const buildBlogsPageUrl = (cursor?: string | null) => {
+  const url = new URL(BLOGS_API_URL);
+
+  if (cursor) {
+    url.searchParams.set("cursor", cursor);
+  }
+
+  return url.toString();
+};
+
+export const fetchBlogsPage = async (cursor?: string | null): Promise<BlogsPage> => {
+  try {
+    const response = await fetch(buildBlogsPageUrl(cursor), { credentials: "include" });
+
+    if (!response.ok) {
+      return {
+        posts: [],
+        nextCursor: null,
+        hasMore: false,
+      };
+    }
+
+    const data = await parseJsonSafe(response);
+    const posts = normalizeBlogsPayload(data);
+    const nextCursor = extractNextCursor(data);
+    const hasMore = extractHasMore(data, nextCursor);
+
+    return {
+      posts,
+      nextCursor,
+      hasMore,
+    };
+  } catch {
+    return {
+      posts: [],
+      nextCursor: null,
+      hasMore: false,
+    };
+  }
+};
+
+export const fetchFeedPostsPage = async ({
+  limit = 10,
+  after,
+}: {
+  limit?: number;
+  after?: string;
+} = {}): Promise<FeedPostsPage> => {
+  const url = new URL(POSTS_API_URL);
+  url.searchParams.set("limit", String(limit));
+
+  if (after) {
+    url.searchParams.set("after", after);
+  }
+
+  const response = await fetch(url.toString(), { credentials: "include" });
+
+  if (!response.ok) {
+    throw new Error("Failed to load the blog feed.");
+  }
+
+  const payload = await parseJsonSafe(response);
+  const posts = normalizeBlogsPayload(payload);
+  const explicitHasMore = extractExplicitHasMore(payload);
+
+  return {
+    posts,
+    hasNextPage: explicitHasMore ?? posts.length === limit,
+  };
+};
+
+export const checkForNewFeedPosts = async (latestId: string): Promise<number> => {
+  const url = new URL(`${POSTS_API_URL}/checkNewPosts`);
+  url.searchParams.set("latestId", latestId);
+
+  const response = await fetch(url.toString(), { credentials: "include" });
+
+  if (!response.ok) {
+    throw new Error("Failed to check for new posts.");
+  }
+
+  const payload = (await parseJsonSafe(response)) as Record<string, unknown>;
+  const countCandidates = [
+    payload.newPostsCount,
+    payload.count,
+    payload.newCount,
+    payload.total,
+  ];
+
+  for (const candidate of countCandidates) {
+    if (typeof candidate === "number" && Number.isFinite(candidate)) {
+      return candidate;
+    }
+  }
+
+  return 0;
+};
+
+export const fetchNewFeedPosts = async (latestId: string): Promise<Post[]> => {
+  const url = new URL(POSTS_API_URL);
+  url.searchParams.set("latestId", latestId);
+
+  const response = await fetch(url.toString(), { credentials: "include" });
+
+  if (!response.ok) {
+    throw new Error("Failed to load new posts.");
+  }
+
+  const payload = await parseJsonSafe(response);
+  return normalizeBlogsPayload(payload);
+};
+
 export const fetchBlogs = async (): Promise<Post[]> => {
   return fetchAndNormalizeBlogs(BLOGS_API_URL);
 };
@@ -812,6 +1086,15 @@ export const useBlogs = () =>
   useQuery({
     queryKey: ["blogs"],
     queryFn: fetchBlogs,
+  });
+
+export const useInfiniteBlogs = () =>
+  useInfiniteQuery({
+    queryKey: ["blogs", "infinite"],
+    queryFn: ({ pageParam }) => fetchBlogsPage(pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
   });
 
 export const useUserBlogs = (userId?: string) =>
