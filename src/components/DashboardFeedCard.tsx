@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Post, storage } from "@/lib/storage";
 import { cn, createPostShareUrl } from "@/lib/utils";
+import { BlogImage } from "@/components/BlogImage";
 import { Calendar, Ellipsis, MessageCircle, Pencil, Share2, ThumbsUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { interactions } from "@/lib/interactions";
@@ -158,11 +159,10 @@ export const DashboardFeedCard = ({
       <article className="overflow-hidden rounded-[20px] border border-slate-200 bg-white shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_20px_60px_rgba(0,0,0,0.22)]">
         <div className="flex flex-col md:flex-row">
           <div className="aspect-square w-full overflow-hidden bg-slate-100 dark:bg-[#191c22] md:w-2/5 md:aspect-auto">
-            <img
+            <BlogImage
               src={post.coverImage}
               alt={post.title}
               className="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.03]"
-              loading="lazy"
             />
           </div>
           <div className="flex flex-1 flex-col p-5">
@@ -276,14 +276,13 @@ export const DashboardFeedCard = ({
       </div>
 
       <button type="button" className="block aspect-video w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]" onClick={() => onOpen(post)}>
-        <img
+        <BlogImage
           src={post.coverImage}
           alt={post.title}
           className={cn(
             "h-full w-full object-cover transition-transform duration-500 hover:scale-[1.03]",
             featured ? "aspect-video" : "aspect-[4/3]"
           )}
-          loading="lazy"
         />
       </button>
 

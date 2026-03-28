@@ -4,6 +4,7 @@ import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { BlogImage } from "@/components/BlogImage";
 import { storage, Post } from "@/lib/storage";
 import { useBlogs } from "@/lib/posts-api";
 import { Search, Compass, Calendar } from "lucide-react";
@@ -101,11 +102,10 @@ function ExploreCard({ post, onClick }: { post: Post; onClick: () => void }) {
     >
       {post.coverImage && (
         <div className="h-40 overflow-hidden">
-          <img
+          <BlogImage
             src={post.coverImage}
             alt={post.title}
             className="h-full w-full object-cover transition-transform group-hover:scale-105"
-            loading="lazy"
           />
         </div>
       )}

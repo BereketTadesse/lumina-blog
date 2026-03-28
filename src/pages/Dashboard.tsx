@@ -1076,22 +1076,22 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
         </button>
         <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
 
-        <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-semibold text-zinc-500 dark:text-[#c4c6cc]">
+        <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-medium text-gray-600 dark:text-gray-300">
           <button
             type="button"
             onClick={handleLike}
-            className={cn("flex items-center gap-2 transition-colors hover:text-primary", interaction.userLiked && "text-primary")}
+            className={cn("flex items-center gap-1 hover:text-green-600", interaction.userLiked && "text-green-600")}
           >
-            <ThumbsUp className={cn("h-5 w-5", interaction.userLiked && "fill-primary")} />
-            {formatCompactNumber(likesDisplay)} Likes
+            <ThumbsUp size={18} className={likesDisplay > 0 ? "text-green-600" : ""} />
+            <span>{likesDisplay > 0 ? `${likesDisplay} ${likesDisplay === 1 ? "Like" : "Likes"}` : "Like"}</span>
           </button>
           <button
             type="button"
             onClick={handleDislike}
-            className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
+            className={cn("flex items-center gap-1 hover:text-red-600", interaction.userDisliked && "text-red-600")}
           >
-            <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
-            {interaction.dislikes || 0} Dislikes
+            <ThumbsDown size={18} className={interaction.dislikes > 0 ? "text-red-600" : ""} />
+            <span>{interaction.dislikes > 0 ? interaction.dislikes : 0} Dislikes</span>
           </button>
           <button
             type="button"
@@ -1099,14 +1099,18 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
               e.stopPropagation();
               setShowComments((value) => !value);
             }}
-            className="flex items-center gap-2 transition-colors hover:text-primary"
+            className="flex items-center gap-1 hover:text-blue-600"
           >
-            <MessageCircle className="h-5 w-5" />
-            {commentCount} Comments
+            <MessageCircle size={18} className={commentCount > 0 ? "text-blue-600" : ""} />
+            <span>{commentCount > 0 ? commentCount : 0} Comments</span>
           </button>
-          <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
-            <Share2 className="h-5 w-5" />
-            {interaction.shares || 0} Shares
+          <button
+            type="button"
+            onClick={handleShare}
+            className="flex items-center gap-1 hover:text-purple-600"
+          >
+            <Share2 size={18} className={interaction.shares > 0 ? "text-purple-600" : ""} />
+            <span>{interaction.shares > 0 ? interaction.shares : 0} Shares</span>
           </button>
         </div>
       </div>
@@ -1270,22 +1274,22 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
           <h2 className="font-heading text-[2.2rem] font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#e1e2eb]">{post.title}</h2>
         </button>
         <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
-        <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-semibold text-zinc-500 dark:text-[#c4c6cc]">
+        <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-medium text-gray-600 dark:text-gray-300">
           <button
             type="button"
             onClick={handleLike}
-            className={cn("flex items-center gap-2 transition-colors hover:text-primary", interaction.userLiked && "text-primary")}
+            className={cn("flex items-center gap-1 hover:text-green-600", interaction.userLiked && "text-green-600")}
           >
-            <ThumbsUp className={cn("h-5 w-5", interaction.userLiked && "fill-primary")} />
-            {formatCompactNumber(likesDisplay)} Likes
+            <ThumbsUp size={18} className={likesDisplay > 0 ? "text-green-600" : ""} />
+            <span>{likesDisplay > 0 ? `${likesDisplay} ${likesDisplay === 1 ? "Like" : "Likes"}` : "Like"}</span>
           </button>
           <button
             type="button"
             onClick={handleDislike}
-            className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
+            className={cn("flex items-center gap-1 hover:text-red-600", interaction.userDisliked && "text-red-600")}
           >
-            <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
-            {interaction.dislikes || 0} Dislikes
+            <ThumbsDown size={18} className={interaction.dislikes > 0 ? "text-red-600" : ""} />
+            <span>{interaction.dislikes > 0 ? interaction.dislikes : 0} Dislikes</span>
           </button>
           <button
             type="button"
@@ -1293,14 +1297,18 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
               e.stopPropagation();
               setShowComments((value) => !value);
             }}
-            className="flex items-center gap-2 transition-colors hover:text-primary"
+            className="flex items-center gap-1 hover:text-blue-600"
           >
-            <MessageCircle className="h-5 w-5" />
-            {commentCount} Comments
+            <MessageCircle size={18} className={commentCount > 0 ? "text-blue-600" : ""} />
+            <span>{commentCount > 0 ? commentCount : 0} Comments</span>
           </button>
-          <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
-            <Share2 className="h-5 w-5" />
-            {interaction.shares || 0} Shares
+          <button
+            type="button"
+            onClick={handleShare}
+            className="flex items-center gap-1 hover:text-purple-600"
+          >
+            <Share2 size={18} className={interaction.shares > 0 ? "text-purple-600" : ""} />
+            <span>{interaction.shares > 0 ? interaction.shares : 0} Shares</span>
           </button>
         </div>
       </div>

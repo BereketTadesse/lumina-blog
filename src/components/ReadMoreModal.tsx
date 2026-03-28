@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { BlogImage } from "@/components/BlogImage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -338,10 +339,11 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
       >
         {post.coverImage && (
           <div className="relative flex max-h-[70vh] min-h-[260px] w-full items-center justify-center overflow-hidden rounded-t-lg bg-muted sm:min-h-[360px]">
-            <img
+            <BlogImage
               src={post.coverImage}
               alt={post.title}
               className="max-h-[70vh] w-full object-contain"
+              fallbackClassName="max-h-[70vh] w-full min-h-[260px] object-contain sm:min-h-[360px]"
             />
           </div>
         )}

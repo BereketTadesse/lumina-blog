@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { CommentItem } from "@/components/CommentItem";
+import { BlogImage } from "@/components/BlogImage";
 import { toast } from "sonner";
 import { cn, createPostShareUrl } from "@/lib/utils";
 import {
@@ -353,11 +354,10 @@ export const PostCard = ({
             #{post.tags?.[0] || "Programming"}
           </span>
         </div>
-        <img
+        <BlogImage
           src={post.coverImage}
           alt="Post cover"
           className="h-auto max-h-[400px] w-full object-cover"
-          loading="lazy"
           onClick={() => onReadMore(post)}
         />
         <div className="absolute bottom-5 left-5 flex flex-wrap gap-2">

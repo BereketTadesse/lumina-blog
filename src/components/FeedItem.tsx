@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
 import { INTERACTIONS_UPDATED_EVENT, interactions, PostInteractions } from "@/lib/interactions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { BlogImage } from "@/components/BlogImage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -101,11 +102,10 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
   return (
     <div className="relative flex h-screen w-full snap-start items-end">
       <div className="absolute inset-0">
-        <img
+        <BlogImage
           src={post.coverImage}
           alt={post.title}
           className="h-full w-full object-cover"
-          loading="lazy"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
       </div>

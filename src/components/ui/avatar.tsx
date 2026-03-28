@@ -5,6 +5,18 @@ import { cn } from "@/lib/utils";
 
 const failedImageSources = new Set<string>();
 
+const optimizeCloudinaryUrl = (src?: string) => {
+  if (!src || !src.includes("res.cloudinary.com") || !src.includes("/upload/")) {
+    return src;
+  }
+
+  if (/\/upload\/[^/]*_/.test(src)) {
+    return src;
+  }
+
+  return src.replace("/upload/", "/upload/f_auto,q_auto,w_160,h_160,c_fill/");
+};
+
 const Avatar = React.forwardRef<
   React.ElementRef<typeof AvatarPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof AvatarPrimitive.Root>
@@ -18,10 +30,10 @@ const Avatar = React.forwardRef<
 Avatar.displayName = AvatarPrimitive.Root.displayName;
 
 const AvatarImage = React.forwardRef<
-  React.ElementRef<typeof AvatarPrimitive.Image>,
-  React.ComponentPropsWithoutRef<typeof AvatarPrimitive.Image>
+  HTMLImageElement,
+  React.ImgHTMLAttributes<HTMLImageElement>
 >(({ className, onError, src, ...props }, ref) => {
-  const normalizedSrc = typeof src === "string" ? src : undefined;
+  const normalizedSrc = optimizeCloudinaryUrl(typeof src === "string" ? src : undefined);
   const [currentSrc, setCurrentSrc] = React.useState<string | undefined>(() =>
     normalizedSrc && !failedImageSources.has(normalizedSrc) ? normalizedSrc : undefined
   );
@@ -37,7 +49,7 @@ const AvatarImage = React.forwardRef<
   }
 
   return (
-    <AvatarPrimitive.Image
+    <img
       ref={ref}
       src={currentSrc}
       className={cn("aspect-square h-full w-full", className)}
@@ -53,7 +65,7 @@ const AvatarImage = React.forwardRef<
     />
   );
 });
-AvatarImage.displayName = AvatarPrimitive.Image.displayName;
+AvatarImage.displayName = "AvatarImage";
 
 const AvatarFallback = React.forwardRef<
   React.ElementRef<typeof AvatarPrimitive.Fallback>,

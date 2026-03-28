@@ -19,6 +19,7 @@ import {
     Send
 } from "lucide-react";
 import { cn, createPostShareUrl } from "@/lib/utils";
+import { BlogImage } from "@/components/BlogImage";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { incrementBlogShare, toggleBlogDislike, toggleBlogLike } from "@/lib/posts-api";
@@ -163,7 +164,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                             #Recommended
                         </span>
                     </div>
-                    <img
+                    <BlogImage
                         src={blog.img || blog.coverImage}
                         alt={blog.title}
                         className="w-full h-full object-cover"
