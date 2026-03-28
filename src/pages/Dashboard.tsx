@@ -5,7 +5,7 @@ import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { EditPostModal } from "@/components/EditPostModal";
 import { CommentItem } from "@/components/CommentItem";
 import { Post, storage } from "@/lib/storage";
-import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, toggleBlogLike } from "@/lib/posts-api";
+import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, toggleBlogDislike, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, toggleBlogLike } from "@/lib/posts-api";
 import { INTERACTIONS_UPDATED_EVENT, interactions, type PostInteractions } from "@/lib/interactions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -763,8 +763,17 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
     setReactionPending(true);
 
     try {
-      if (previous.userLiked !== optimistic.userLiked) {
-        await toggleBlogLike(post.id);
+      if (previous.userDisliked !== optimistic.userDisliked) {
+        const dislikes = await toggleBlogDislike(post.id);
+        if (typeof dislikes === "number") {
+          setInteraction(
+            interactions.syncCounts(post.id, {
+              dislikes,
+              userLiked: optimistic.userLiked,
+              userDisliked: optimistic.userDisliked,
+            })
+          );
+        }
       }
     } catch (error) {
       interactions.set(post.id, previous);
@@ -780,9 +789,13 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard!");
-      interactions.incrementShares(post.id);
+      const optimistic = interactions.incrementShares(post.id);
+      setInteraction(optimistic);
       if (post.id && !post.id.startsWith("remote-post-")) {
-        await incrementBlogShare(post.id);
+        const shares = await incrementBlogShare(post.id);
+        if (typeof shares === "number") {
+          setInteraction(interactions.syncCounts(post.id, { shares }));
+        }
       }
     } catch {
       toast.error("Could not copy link");
@@ -844,7 +857,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
             className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
           >
             <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
-            Dislike
+            Dislike {interaction.dislikes || 0}
           </button>
           <button
             type="button"
@@ -972,8 +985,17 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
     setReactionPending(true);
 
     try {
-      if (previous.userLiked !== optimistic.userLiked) {
-        await toggleBlogLike(post.id);
+      if (previous.userDisliked !== optimistic.userDisliked) {
+        const dislikes = await toggleBlogDislike(post.id);
+        if (typeof dislikes === "number") {
+          setInteraction(
+            interactions.syncCounts(post.id, {
+              dislikes,
+              userLiked: optimistic.userLiked,
+              userDisliked: optimistic.userDisliked,
+            })
+          );
+        }
       }
     } catch (error) {
       interactions.set(post.id, previous);
@@ -989,9 +1011,13 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard!");
-      interactions.incrementShares(post.id);
+      const optimistic = interactions.incrementShares(post.id);
+      setInteraction(optimistic);
       if (post.id && !post.id.startsWith("remote-post-")) {
-        await incrementBlogShare(post.id);
+        const shares = await incrementBlogShare(post.id);
+        if (typeof shares === "number") {
+          setInteraction(interactions.syncCounts(post.id, { shares }));
+        }
       }
     } catch {
       toast.error("Could not copy link");
@@ -1059,7 +1085,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
             className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
           >
             <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
-            Dislike
+            Dislike {interaction.dislikes || 0}
           </button>
           <button
             type="button"
@@ -1186,8 +1212,17 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
     setReactionPending(true);
 
     try {
-      if (previous.userLiked !== optimistic.userLiked) {
-        await toggleBlogLike(post.id);
+      if (previous.userDisliked !== optimistic.userDisliked) {
+        const dislikes = await toggleBlogDislike(post.id);
+        if (typeof dislikes === "number") {
+          setInteraction(
+            interactions.syncCounts(post.id, {
+              dislikes,
+              userLiked: optimistic.userLiked,
+              userDisliked: optimistic.userDisliked,
+            })
+          );
+        }
       }
     } catch (error) {
       interactions.set(post.id, previous);
@@ -1203,9 +1238,13 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard!");
-      interactions.incrementShares(post.id);
+      const optimistic = interactions.incrementShares(post.id);
+      setInteraction(optimistic);
       if (post.id && !post.id.startsWith("remote-post-")) {
-        await incrementBlogShare(post.id);
+        const shares = await incrementBlogShare(post.id);
+        if (typeof shares === "number") {
+          setInteraction(interactions.syncCounts(post.id, { shares }));
+        }
       }
     } catch {
       toast.error("Could not copy link");
@@ -1240,7 +1279,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
             className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
           >
             <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
-            Dislike
+            Dislike {interaction.dislikes || 0}
           </button>
           <button
             type="button"

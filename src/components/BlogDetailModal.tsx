@@ -21,7 +21,7 @@ import {
 import { cn, createPostShareUrl } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { incrementBlogShare, toggleBlogLike } from "@/lib/posts-api";
+import { incrementBlogShare, toggleBlogDislike, toggleBlogLike } from "@/lib/posts-api";
 import { interactions, INTERACTIONS_UPDATED_EVENT } from "@/lib/interactions";
 
 interface BlogDetailModalProps {
@@ -80,8 +80,15 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
             const previous = interactions.get(blog.id);
             const optimistic = interactions.toggleDislike(blog.id);
             setData(optimistic);
-            if (previous.userLiked !== optimistic.userLiked) {
-                await toggleBlogLike(blog.id);
+            if (previous.userDisliked !== optimistic.userDisliked) {
+                const dislikes = await toggleBlogDislike(blog.id);
+                if (typeof dislikes === "number") {
+                    setData(interactions.syncCounts(blog.id, {
+                        dislikes,
+                        userLiked: optimistic.userLiked,
+                        userDisliked: optimistic.userDisliked,
+                    }));
+                }
             }
         } catch (err) {
             toast.error("Failed to update reaction");
@@ -94,10 +101,14 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
             const shareUrl = createPostShareUrl(blog);
             await navigator.clipboard.writeText(shareUrl);
             toast.success("Link copied to clipboard!");
+            setData(interactions.incrementShares(blog.id));
             
             // Increment share count on backend if we have a real ID
             if (blog.id && typeof blog.id === "string" && !blog.id.startsWith("remote-post-")) {
-                await incrementBlogShare(blog.id);
+                const shares = await incrementBlogShare(blog.id);
+                if (typeof shares === "number") {
+                    setData(interactions.syncCounts(blog.id, { shares }));
+                }
             }
         } catch (err) {
             toast.error("Could not copy link");
@@ -228,7 +239,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                                 <div className={cn("p-2 rounded-full transition-colors", disliked ? "bg-destructive/10" : "group-hover:bg-destructive/5")}>
                                     <ThumbsDown className="h-5 w-5" />
                                 </div>
-                                <span className="text-sm font-bold">Dislike</span>
+                                <span className="text-sm font-bold">Dislike {data.dislikes || 0}</span>
                             </button>
 
                             <button

@@ -35,6 +35,7 @@ import {
   extractCreatedComment,
   fetchCommentsByPost,
   incrementBlogShare,
+  toggleBlogDislike,
   toggleBlogLike,
   updateBlogComment,
 } from "@/lib/posts-api";
@@ -186,8 +187,17 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     setReactionPending(true);
 
     try {
-      if (previous.userLiked !== optimistic.userLiked) {
-        await toggleBlogLike(post.id);
+      if (previous.userDisliked !== optimistic.userDisliked) {
+        const dislikes = await toggleBlogDislike(post.id);
+        if (typeof dislikes === "number") {
+          setData(
+            interactions.syncCounts(post.id, {
+              dislikes,
+              userLiked: optimistic.userLiked,
+              userDisliked: optimistic.userDisliked,
+            })
+          );
+        }
       }
     } catch (error) {
       interactions.set(post.id, previous);
@@ -202,8 +212,12 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied!");
+      setData(interactions.incrementShares(post.id));
       if (post.id && !post.id.startsWith("remote-post-")) {
-        await incrementBlogShare(post.id);
+        const shares = await incrementBlogShare(post.id);
+        if (typeof shares === "number") {
+          setData(interactions.syncCounts(post.id, { shares }));
+        }
       }
     } catch {
       toast.error("Could not copy link");

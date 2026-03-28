@@ -9,6 +9,7 @@ import {
   Bookmark,
   Share2,
   ArrowRight,
+  MessageCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, createPostShareUrl } from "@/lib/utils";
@@ -73,9 +74,13 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied!");
-      setData(interactions.incrementShares(post.id));
+      const optimistic = interactions.incrementShares(post.id);
+      setData(optimistic);
       if (post.id && !post.id.startsWith("remote-post-")) {
-        await incrementBlogShare(post.id);
+        const shares = await incrementBlogShare(post.id);
+        if (typeof shares === "number") {
+          setData(interactions.syncCounts(post.id, { shares }));
+        }
       }
     } catch {
       toast.error("Could not copy link");
@@ -179,10 +184,16 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
         </div>
       </div>
 
-      {data.likes > 0 && (
-        <div className="absolute bottom-14 right-5 z-10 flex flex-col items-center gap-1 sm:right-10">
-          <div className="text-xs font-medium text-white/70">{data.likes}</div>
-          <ThumbsUp className="h-4 w-4 text-white/50" />
+      {(data.likes > 0 || data.commentsCount > 0) && (
+        <div className="absolute bottom-14 right-5 z-10 flex flex-col items-end gap-2 sm:right-10">
+          <div className="flex items-center gap-2 text-xs font-medium text-white/70">
+            <span>{data.likes}</span>
+            <ThumbsUp className="h-4 w-4 text-white/50" />
+          </div>
+          <div className="flex items-center gap-2 text-xs font-medium text-white/70">
+            <span>{data.commentsCount}</span>
+            <MessageCircle className="h-4 w-4 text-white/50" />
+          </div>
         </div>
       )}
     </div>

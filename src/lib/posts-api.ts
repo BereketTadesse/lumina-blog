@@ -391,6 +391,23 @@ const extractComments = (payload: unknown): ApiComment[] => {
   return [];
 };
 
+const extractCommentCount = (payload: unknown): number | null => {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const data = payload as Record<string, unknown>;
+  const candidates = [data.count, data.total, data.commentsCount, data.commentCount];
+
+  for (const candidate of candidates) {
+    if (typeof candidate === "number" && Number.isFinite(candidate)) {
+      return candidate;
+    }
+  }
+
+  return null;
+};
+
 const normalizeComment = (comment: ApiComment, index: number): Comment => {
   const authorObject = typeof comment.author === "object" && comment.author ? comment.author : null;
   const userObject = typeof comment.user === "object" && comment.user ? comment.user : null;
@@ -653,8 +670,16 @@ export const fetchCommentsByPost = async (postId: string): Promise<Comment[]> =>
     throw new Error("Failed to load comments.");
   }
 
-  const payload = (await response.json()) as unknown;
-  return buildCommentTree(extractComments(payload).map(normalizeComment));
+  const payload = await parseJsonSafe(response);
+  const comments = buildCommentTree(extractComments(payload).map(normalizeComment));
+  const backendCount = extractCommentCount(payload);
+
+  interactions.syncCounts(postId, {
+    comments,
+    commentsCount: backendCount ?? countNormalizedComments(comments),
+  });
+
+  return comments;
 };
 
 export const fetchRepliesByComment = async (commentId: string): Promise<Comment[]> => {
@@ -695,13 +720,14 @@ const prefetchCommentsForPosts = (posts: Post[]) => {
 
       try {
         const comments = await fetchCommentsByPost(post.id);
+        const latestInteraction = interactions.get(post.id);
         interactions.syncCounts(post.id, {
           likes: post.likesCount,
           dislikes: post.dislikesCount,
           shares: post.shareCount,
           userLiked: post.userLiked,
           userDisliked: post.userDisliked,
-          commentsCount: countNormalizedComments(comments),
+          commentsCount: latestInteraction.commentsCount,
           comments,
         });
         prefetchedCommentPostIds.add(post.id);
@@ -970,8 +996,26 @@ export const toggleBlogLike = async (postId: string) => {
   ]);
 };
 
+export const toggleBlogDislike = async (postId: string) => {
+  const payload = (await runPostMutation([
+    { url: `${POSTS_API_URL}/toggleDislike/${postId}`, method: "POST" },
+    { url: `${POSTS_API_URL}/toggleDislike/${postId}`, method: "PUT" },
+    { url: `${POSTS_API_URL}/toggleDislike/${postId}`, method: "PATCH" },
+  ])) as Record<string, unknown>;
+
+  return typeof payload.dislikesCount === "number" && Number.isFinite(payload.dislikesCount)
+    ? payload.dislikesCount
+    : null;
+};
+
 export const incrementBlogShare = async (postId: string) => {
-  return runPostMutation([{ url: `${POSTS_API_URL}/incrementShare/${postId}`, method: "POST" }]);
+  const payload = (await runPostMutation([
+    { url: `${POSTS_API_URL}/incrementShare/${postId}`, method: "POST" },
+  ])) as Record<string, unknown>;
+
+  return typeof payload.shares === "number" && Number.isFinite(payload.shares)
+    ? payload.shares
+    : null;
 };
 
 export const createBlogComment = async (postId: string, comment: string) => {

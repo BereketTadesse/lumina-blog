@@ -12,7 +12,7 @@ import { cn, createPostShareUrl } from "@/lib/utils";
 import { Calendar, Ellipsis, MessageCircle, Pencil, Share2, ThumbsUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { interactions } from "@/lib/interactions";
-import { incrementBlogShare, toggleBlogLike } from "@/lib/posts-api";
+import { incrementBlogShare, toggleBlogDislike, toggleBlogLike } from "@/lib/posts-api";
 
 interface DashboardFeedCardProps {
   post: Post;
@@ -114,8 +114,17 @@ export const DashboardFeedCard = ({
     setReactionPending(true);
 
     try {
-      if (previous.userLiked !== optimistic.userLiked) {
-        await toggleBlogLike(post.id);
+      if (previous.userDisliked !== optimistic.userDisliked) {
+        const dislikes = await toggleBlogDislike(post.id);
+        if (typeof dislikes === "number") {
+          setInteraction(
+            interactions.syncCounts(post.id, {
+              dislikes,
+              userLiked: optimistic.userLiked,
+              userDisliked: optimistic.userDisliked,
+            })
+          );
+        }
       }
     } catch (error) {
       interactions.set(post.id, previous);
@@ -131,9 +140,13 @@ export const DashboardFeedCard = ({
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard.");
-      interactions.incrementShares(post.id);
+      const optimistic = interactions.incrementShares(post.id);
+      setInteraction(optimistic);
       if (post.id && !post.id.startsWith("remote-post-")) {
-        await incrementBlogShare(post.id);
+        const shares = await incrementBlogShare(post.id);
+        if (typeof shares === "number") {
+          setInteraction(interactions.syncCounts(post.id, { shares }));
+        }
       }
     } catch {
       toast.error("Could not copy link.");
