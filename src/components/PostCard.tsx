@@ -94,7 +94,7 @@ export const PostCard = ({
   }, [post.id]);
 
   useEffect(() => {
-    if (!showComments || commentsLoaded) {
+    if (commentsLoaded) {
       return;
     }
 
@@ -132,7 +132,7 @@ export const PostCard = ({
     return () => {
       cancelled = true;
     };
-  }, [commentsLoaded, post.commentsCount, post.dislikesCount, post.id, post.likesCount, showComments]);
+  }, [commentsLoaded, post.commentsCount, post.dislikesCount, post.id, post.likesCount]);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",

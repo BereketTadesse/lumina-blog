@@ -416,7 +416,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
               </Button>
               <Button variant="ghost" size="sm" onClick={handleShare} className="gap-1.5">
                 <Share2 className="h-4 w-4" />
-                <span className="text-xs">{post.shareCount || 0}</span>
+                <span className="text-xs">{currentData.shares || 0}</span>
               </Button>
             </div>
           </div>

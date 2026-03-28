@@ -691,7 +691,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
   }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
 
   useEffect(() => {
-    if (!showComments || commentsLoaded) {
+    if (commentsLoaded) {
       return;
     }
 
@@ -731,7 +731,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
     return () => {
       cancelled = true;
     };
-  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked, showComments]);
+  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -872,7 +872,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
           </button>
           <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
             <Share2 className="h-5 w-5" />
-            Share
+            Share {interaction.shares || 0}
           </button>
         </div>
       </div>
@@ -913,7 +913,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
   }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
 
   useEffect(() => {
-    if (!showComments || commentsLoaded) {
+    if (commentsLoaded) {
       return;
     }
 
@@ -953,7 +953,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
     return () => {
       cancelled = true;
     };
-  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked, showComments]);
+  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1100,7 +1100,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
           </button>
           <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
             <Share2 className="h-5 w-5" />
-            Share
+            Share {interaction.shares || 0}
           </button>
         </div>
       </div>
@@ -1140,7 +1140,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
   }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
 
   useEffect(() => {
-    if (!showComments || commentsLoaded) {
+    if (commentsLoaded) {
       return;
     }
 
@@ -1180,7 +1180,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
     return () => {
       cancelled = true;
     };
-  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked, showComments]);
+  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1294,7 +1294,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
           </button>
           <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
             <Share2 className="h-5 w-5" />
-            Share
+            Share {interaction.shares || 0}
           </button>
         </div>
       </div>

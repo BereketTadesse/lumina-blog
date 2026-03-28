@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
-import { interactions, PostInteractions } from "@/lib/interactions";
+import { INTERACTIONS_UPDATED_EVENT, interactions, PostInteractions } from "@/lib/interactions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, createPostShareUrl } from "@/lib/utils";
-import { toggleBlogLike, incrementBlogShare } from "@/lib/posts-api";
+import { fetchCommentsByPost, toggleBlogLike, incrementBlogShare } from "@/lib/posts-api";
 
 interface Props {
   post: Post;
@@ -37,6 +37,17 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
       })
     );
   }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userLiked, post.userDisliked]);
+
+  useEffect(() => {
+    const sync = () => {
+      setData(interactions.get(post.id));
+    };
+
+    window.addEventListener(INTERACTIONS_UPDATED_EVENT, sync);
+    void fetchCommentsByPost(post.id).then(sync).catch(() => undefined);
+
+    return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, sync);
+  }, [post.id]);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",

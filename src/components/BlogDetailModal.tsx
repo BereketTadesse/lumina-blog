@@ -261,7 +261,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                             className="flex items-center gap-2 text-muted-foreground hover:text-primary group transition-colors font-bold text-sm"
                         >
                             <Share2 className="h-5 w-5" />
-                            <span>{blog.shareCount || 0} Shares</span>
+                            <span>{data.shares || blog.shareCount || 0} Shares</span>
                         </button>
                     </div>
 
