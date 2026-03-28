@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Post, storage } from "@/lib/storage";
 import {
   INTERACTIONS_UPDATED_EVENT,
@@ -54,11 +54,13 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   const [data, setData] = useState<PostInteractions | null>(null);
   const [commentText, setCommentText] = useState("");
   const [bookmarked, setBookmarked] = useState(false);
+  const [showComments, setShowComments] = useState(false);
   const [reactionPending, setReactionPending] = useState(false);
   const [commentPending, setCommentPending] = useState(false);
   const [commentActionId, setCommentActionId] = useState<string | null>(null);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const commentInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!post) {
@@ -79,6 +81,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
       })
     );
     setCommentText("");
+    setShowComments(false);
   }, [post]);
 
   useEffect(() => {
@@ -234,6 +237,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     const nextComment = commentText.trim();
 
     try {
+      setShowComments(true);
       setCommentPending(true);
       const response = await createBlogComment(post.id, nextComment);
       const createdComment = extractCreatedComment(response);
@@ -301,7 +305,10 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     } catch (error) {
       interactions.set(post.id, previous);
       setData(previous);
-      toast.error(error instanceof Error ? error.message : "Failed to update comment.");
+      const message = error instanceof Error ? error.message : "Failed to update comment.";
+      console.error("Failed to update comment", { commentId, postId: post.id, message, error });
+      toast.error(message);
+      throw error instanceof Error ? error : new Error(message);
     } finally {
       setCommentActionId(null);
     }
@@ -318,10 +325,21 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     } catch (error) {
       interactions.set(post.id, previous);
       setData(previous);
-      toast.error(error instanceof Error ? error.message : "Failed to delete comment.");
+      const message = error instanceof Error ? error.message : "Failed to delete comment.";
+      console.error("Failed to delete comment", { commentId, postId: post.id, message, error });
+      toast.error(message);
+      throw error instanceof Error ? error : new Error(message);
     } finally {
       setCommentActionId(null);
     }
+  };
+
+  const focusCommentInput = () => {
+    setShowComments(true);
+    requestAnimationFrame(() => {
+      commentInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      commentInputRef.current?.focus();
+    });
   };
 
   const currentUsername = storage.getUser()?.username;
@@ -426,10 +444,18 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             </button>
             <button
               type="button"
+              onClick={() => {
+                if (showComments) {
+                  setShowComments(false);
+                  return;
+                }
+
+                focusCommentInput();
+              }}
               className="flex items-center gap-1.5 transition-colors hover:text-primary"
             >
               <MessageCircle
-                className={cn("h-4 w-4", currentData.commentsCount > 0 && "text-primary")}
+                className={cn("h-4 w-4", (showComments || currentData.commentsCount > 0) && "text-primary")}
               />
               <span className="text-xs whitespace-nowrap">
                 {currentData.commentsCount > 0 ? `${currentData.commentsCount} Comments` : "Comments"}
@@ -457,60 +483,71 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             </div>
           </div>
 
-          {commentsLoading && (
-            <p className="text-sm text-muted-foreground">Loading comments...</p>
-          )}
+          {showComments && (
+            <div className="space-y-4 rounded-[28px] border border-border/70 bg-muted/20 p-4">
+              <div className="rounded-[24px] border border-border/70 bg-background/95 p-2 shadow-sm">
+                <div className="flex items-center gap-2">
+                  <Avatar className="h-9 w-9 border border-border/60">
+                    <AvatarImage src={currentAvatar} alt={currentDisplayName} />
+                    <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
+                      {currentInitials}
+                    </AvatarFallback>
+                  </Avatar>
+                  <Input
+                    ref={commentInputRef}
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleComment()}
+                    placeholder="Join the conversation..."
+                    disabled={commentPending}
+                    className="h-10 rounded-full border-none bg-muted/60 text-sm shadow-none focus-visible:ring-1"
+                  />
+                </div>
+                <div className="mt-2 flex items-center justify-between px-1">
+                  <p className="text-[11px] text-muted-foreground">
+                    Write your comment here, then click Send to post it.
+                  </p>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={handleComment}
+                    disabled={!commentText.trim() || commentPending}
+                    className="h-9 w-9 shrink-0 rounded-full bg-primary/10 text-primary hover:bg-primary/15"
+                  >
+                    <Send className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
 
-          {currentData.comments.length > 0 && (
-            <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
-              {currentData.comments.map((c) => (
-                <CommentItem
-                  key={c.id}
-                  comment={c}
-                  currentUsername={currentUsername}
-                  currentUserId={currentUserId}
-                  activeCommentId={commentActionId}
-                  replyPending={commentPending}
-                  onReply={handleCommentReply}
-                  onSave={handleCommentSave}
-                  onDelete={handleCommentDelete}
-                />
-              ))}
+              {commentsLoading && (
+                <p className="text-sm text-muted-foreground">Loading comments...</p>
+              )}
+
+              {currentData.comments.length > 0 ? (
+                <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+                  {currentData.comments.map((c) => (
+                    <CommentItem
+                      key={c.id}
+                      comment={c}
+                      currentUsername={currentUsername}
+                      currentUserId={currentUserId}
+                      activeCommentId={commentActionId}
+                      replyPending={commentPending}
+                      onReply={handleCommentReply}
+                      onSave={handleCommentSave}
+                      onDelete={handleCommentDelete}
+                    />
+                  ))}
+                </div>
+              ) : (
+                !commentsLoading && (
+                  <p className="text-sm text-muted-foreground">
+                    No comments yet. Be the first to add one.
+                  </p>
+                )
+              )}
             </div>
           )}
-
-          <div className="rounded-[24px] border border-border/70 bg-background/95 p-2 shadow-sm">
-            <div className="flex items-center gap-2">
-              <Avatar className="h-9 w-9 border border-border/60">
-                <AvatarImage src={currentAvatar} alt={currentDisplayName} />
-                <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
-                  {currentInitials}
-                </AvatarFallback>
-              </Avatar>
-              <Input
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleComment()}
-                placeholder="Join the conversation..."
-                disabled={commentPending}
-                className="h-10 rounded-full border-none bg-muted/60 text-sm shadow-none focus-visible:ring-1"
-              />
-            </div>
-            <div className="mt-2 flex items-center justify-between px-1">
-              <p className="text-[11px] text-muted-foreground">
-                Your comments can be edited or deleted from the 3-dot menu.
-              </p>
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={handleComment}
-                disabled={!commentText.trim() || commentPending}
-                className="h-9 w-9 shrink-0 rounded-full bg-primary/10 text-primary hover:bg-primary/15"
-              >
-                <Send className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
         </div>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CornerDownRight, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { CornerDownRight, MoreHorizontal, Pencil, Send, Trash2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -112,8 +112,13 @@ export const CommentItem = ({
       return;
     }
 
-    await onSave?.(comment.id, nextValue);
-    setIsEditing(false);
+    try {
+      await onSave?.(comment.id, nextValue);
+      setIsEditing(false);
+    } catch (error) {
+      console.error("Comment edit failed", { commentId: comment.id, nextValue, error });
+      // Keep the editor open so the user can retry or adjust the text.
+    }
   };
 
   const handleReply = async () => {
@@ -159,6 +164,12 @@ export const CommentItem = ({
               <Textarea
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void handleSave();
+                  }
+                }}
                 className="min-h-[80px] rounded-xl border-border/70 bg-background/90 text-[13px] resize-none"
                 disabled={busy}
               />
@@ -179,13 +190,17 @@ export const CommentItem = ({
                 <Button
                   type="button"
                   size="sm"
-                  className="rounded-full h-7 px-4 text-[11px] font-bold"
+                  className="rounded-full h-8 gap-1.5 px-4 text-[11px] font-bold"
                   onClick={handleSave}
                   disabled={busy || !draft.trim()}
                 >
-                  Save
+                  <Send className="h-3.5 w-3.5" />
+                  Send
                 </Button>
               </div>
+              <p className="text-[11px] text-muted-foreground">
+                Click Send here to update this comment. Press Enter to send, or Shift+Enter for a new line.
+              </p>
             </div>
           ) : (
             <div>
@@ -256,7 +271,16 @@ export const CommentItem = ({
             <AlertDialogCancel className="rounded-full w-full sm:w-auto h-10 px-8 text-sm m-0">Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="rounded-full w-full sm:w-auto h-10 px-8 text-sm m-0 bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => onDelete?.(comment.id)}
+              onClick={async (event) => {
+                event.preventDefault();
+
+                try {
+                  await onDelete?.(comment.id);
+                  setConfirmDelete(false);
+                } catch {
+                  // Keep the confirmation dialog open when deletion fails.
+                }
+              }}
               disabled={busy}
             >
               Delete

@@ -270,7 +270,10 @@ export const PostCard = ({
     } catch (error) {
       interactions.set(post.id, previous);
       setData(previous);
-      toast.error(error instanceof Error ? error.message : "Failed to update comment.");
+      const message = error instanceof Error ? error.message : "Failed to update comment.";
+      console.error("Failed to update comment", { commentId, postId: post.id, message, error });
+      toast.error(message);
+      throw error instanceof Error ? error : new Error(message);
     } finally {
       setCommentActionId(null);
     }
@@ -287,7 +290,10 @@ export const PostCard = ({
     } catch (error) {
       interactions.set(post.id, previous);
       setData(previous);
-      toast.error(error instanceof Error ? error.message : "Failed to delete comment.");
+      const message = error instanceof Error ? error.message : "Failed to delete comment.";
+      console.error("Failed to delete comment", { commentId, postId: post.id, message, error });
+      toast.error(message);
+      throw error instanceof Error ? error : new Error(message);
     } finally {
       setCommentActionId(null);
     }

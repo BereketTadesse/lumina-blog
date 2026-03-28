@@ -5,7 +5,7 @@ import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { EditPostModal } from "@/components/EditPostModal";
 import { CommentItem } from "@/components/CommentItem";
 import { Post, storage } from "@/lib/storage";
-import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, toggleBlogDislike, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, toggleBlogLike } from "@/lib/posts-api";
+import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, toggleBlogDislike, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, toggleBlogLike, createBlogComment, createBlogCommentReply, deleteBlogComment, extractCreatedComment, updateBlogComment } from "@/lib/posts-api";
 import { INTERACTIONS_UPDATED_EVENT, interactions, type PostInteractions } from "@/lib/interactions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -631,16 +631,121 @@ const getAuthorMeta = (post: Post) => {
 const countComments = (comments: PostInteractions["comments"]): number =>
   comments.reduce((total, comment) => total + 1 + countComments(comment.replies ?? []), 0);
 
-function InlineComments({ comments, loading }: { comments: PostInteractions["comments"]; loading: boolean }) {
+function InlineComments({ postId, comments, loading, onUpdate }: { postId: string; comments: PostInteractions["comments"]; loading: boolean; onUpdate: (data: PostInteractions) => void }) {
   const currentUser = storage.getUser();
   const currentUsername = currentUser?.username;
   const currentUserId = currentUser?.id;
+  const currentUserProfile = currentUsername ? storage.getUserProfile(currentUsername) : null;
+  const currentDisplayName = currentUserProfile?.fullName || currentUsername || "Anonymous";
+  const currentAvatar = currentUserProfile?.profileImage || undefined;
+  const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
+
+  const [commentText, setCommentText] = useState("");
+  const [commentPending, setCommentPending] = useState(false);
+  const [commentActionId, setCommentActionId] = useState<string | null>(null);
+
+  const handleComment = async () => {
+    if (!commentText.trim()) return;
+    if (commentPending) return;
+
+    const nextComment = commentText.trim();
+    try {
+      setCommentPending(true);
+      const response = await createBlogComment(postId, nextComment);
+      const createdComment = extractCreatedComment(response);
+      const nextData = interactions.addComment(
+        postId,
+        currentDisplayName,
+        nextComment,
+        currentUsername,
+        undefined,
+        currentUserId,
+        createdComment?.id
+      );
+      onUpdate(nextData);
+      setCommentText("");
+      toast.success("Comment posted.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to post comment.");
+    } finally {
+      setCommentPending(false);
+    }
+  };
+
+  const handleCommentReply = async (parentCommentId: string, text: string) => {
+    if (!text.trim()) return;
+    if (commentPending) return;
+
+    const nextReply = text.trim();
+    try {
+      setCommentPending(true);
+      setCommentActionId(parentCommentId);
+      const response = await createBlogCommentReply(postId, parentCommentId, nextReply);
+      const createdReply = extractCreatedComment(response);
+      const nextData = interactions.addComment(
+        postId,
+        currentDisplayName,
+        nextReply,
+        currentUsername,
+        parentCommentId,
+        currentUserId,
+        createdReply?.id
+      );
+      onUpdate(nextData);
+      toast.success("Reply posted.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to post reply.");
+    } finally {
+      setCommentPending(false);
+      setCommentActionId(null);
+    }
+  };
+
+  const handleCommentSave = async (commentId: string, text: string) => {
+    const previous = interactions.get(postId);
+    try {
+      setCommentActionId(commentId);
+      const nextData = interactions.updateComment(postId, commentId, text);
+      onUpdate(nextData);
+      await updateBlogComment(commentId, text);
+      toast.success("Comment updated.");
+    } catch (error) {
+      onUpdate(previous);
+      const message = error instanceof Error ? error.message : "Failed to update comment.";
+      console.error("Failed to update comment", { commentId, postId, message, error });
+      toast.error(message);
+      throw error instanceof Error ? error : new Error(message);
+    } finally {
+      setCommentActionId(null);
+    }
+  };
+
+  const handleCommentDelete = async (commentId: string) => {
+    const previous = interactions.get(postId);
+    try {
+      setCommentActionId(commentId);
+      const nextData = interactions.deleteComment(postId, commentId);
+      onUpdate(nextData);
+      await deleteBlogComment(commentId);
+      toast.success("Comment deleted.");
+    } catch (error) {
+      onUpdate(previous);
+      const message = error instanceof Error ? error.message : "Failed to delete comment.";
+      console.error("Failed to delete comment", { commentId, postId, message, error });
+      toast.error(message);
+      throw error instanceof Error ? error : new Error(message);
+    } finally {
+      setCommentActionId(null);
+    }
+  };
 
   return (
-    <div className="border-t border-slate-200 bg-slate-50/80 p-5 dark:border-white/5 dark:bg-[#171a20]">
-      {loading ? (
+    <div className="space-y-4 border-t border-slate-200 bg-slate-50/80 p-5 dark:border-white/5 dark:bg-[#171a20]">
+      {loading && (
         <p className="text-sm text-slate-500 dark:text-[#8e9196]">Loading comments...</p>
-      ) : comments.length > 0 ? (
+      )}
+
+      {comments.length > 0 ? (
         <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
           {comments.map((comment) => (
             <CommentItem
@@ -648,12 +753,45 @@ function InlineComments({ comments, loading }: { comments: PostInteractions["com
               comment={comment}
               currentUsername={currentUsername}
               currentUserId={currentUserId}
+              activeCommentId={commentActionId}
+              replyPending={commentPending}
+              onReply={handleCommentReply}
+              onSave={handleCommentSave}
+              onDelete={handleCommentDelete}
             />
           ))}
         </div>
       ) : (
-        <p className="text-sm text-slate-500 dark:text-[#8e9196]">No comments yet.</p>
+        !loading && (
+          <p className="text-sm text-slate-500 dark:text-[#8e9196]">No comments yet.</p>
+        )
       )}
+
+      <div className="rounded-[24px] border border-slate-200 bg-white p-2 shadow-sm dark:border-white/10 dark:bg-[#1d2026]">
+        <div className="flex items-center gap-2">
+          <Avatar className="h-9 w-9 border border-slate-200 dark:border-white/10">
+            <AvatarImage src={currentAvatar} alt={currentDisplayName} />
+            <AvatarFallback className="bg-slate-200 text-xs font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+              {currentInitials}
+            </AvatarFallback>
+          </Avatar>
+          <Input
+            value={commentText}
+            onChange={(e) => setCommentText(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleComment()}
+            placeholder="Write a comment..."
+            disabled={commentPending}
+            className="h-10 rounded-full border-none bg-slate-100/50 text-sm shadow-none focus-visible:ring-1 dark:bg-[#191c22]/50"
+          />
+          <button
+            onClick={handleComment}
+            disabled={!commentText.trim() || commentPending}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 transition-colors hover:bg-emerald-100 disabled:opacity-50 dark:bg-emerald-500/10 dark:text-emerald-500 dark:hover:bg-emerald-500/20"
+          >
+            <Send className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -882,7 +1020,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
           </button>
         </div>
       </div>
-      {showComments && <InlineComments comments={interaction.comments} loading={commentsLoading} />}
+      {showComments && <InlineComments postId={post.id} comments={interaction.comments} loading={commentsLoading} onUpdate={setInteraction} />}
     </article>
   );
 }
@@ -1114,7 +1252,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
           </button>
         </div>
       </div>
-      {showComments && <InlineComments comments={interaction.comments} loading={commentsLoading} />}
+      {showComments && <InlineComments postId={post.id} comments={interaction.comments} loading={commentsLoading} onUpdate={setInteraction} />}
     </article>
   );
 }
@@ -1312,7 +1450,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
           </button>
         </div>
       </div>
-      {showComments && <InlineComments comments={interaction.comments} loading={commentsLoading} />}
+      {showComments && <InlineComments postId={post.id} comments={interaction.comments} loading={commentsLoading} onUpdate={setInteraction} />}
     </article>
   );
 }
