@@ -4,6 +4,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { CreatePostModal } from "@/components/CreatePostModal";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { BlogImage } from "@/components/BlogImage";
 import { storage, type Post } from "@/lib/storage";
 import { useBlogs, toggleBlogLike } from "@/lib/posts-api";
 import { interactions, INTERACTIONS_UPDATED_EVENT } from "@/lib/interactions";
@@ -415,7 +416,7 @@ function TrendingPostItem({ post }: { post: Post }) {
   return (
     <div className="group flex gap-4 transition-all hover:scale-[1.02] cursor-pointer">
       <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-2xl border border-zinc-100 dark:border-white/5">
-        <img
+        <BlogImage
           src={post.coverImage}
           alt={post.title}
           className="h-full w-full object-cover transition-transform group-hover:scale-110"

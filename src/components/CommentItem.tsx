@@ -66,7 +66,7 @@ export const CommentItem = ({
   const currentProfile = currentUsername ? storage.getUserProfile(currentUsername) : null;
   const currentDisplayName = currentProfile?.fullName || currentUsername || "";
   const isOwner = Boolean(
-    (currentUsername && comment.authorUsername && currentUsername.toLowerCase() === comment.authorUsername.toLowerCase()) ||
+    (currentUsername && comment.authorUsername && currentUsername.trim().toLowerCase() === comment.authorUsername.trim().toLowerCase()) ||
     (currentUserId && comment.authorId && currentUserId === comment.authorId) ||
     (currentDisplayName &&
       comment.author &&
@@ -75,11 +75,12 @@ export const CommentItem = ({
 
   const profile = useMemo(() => {
     if (!comment.authorUsername) return null;
-    return storage.getUserProfile(comment.authorUsername);
+    return storage.getUserProfile(comment.authorUsername.trim());
   }, [comment.authorUsername]);
 
-  const avatarLabel = (comment.authorUsername || comment.author).slice(0, 2).toUpperCase();
-  const displayName = profile?.fullName || comment.author;
+  const rawAuthorLabel = (comment.authorUsername || comment.author || "").trim();
+  const avatarLabel = rawAuthorLabel.slice(0, 2).toUpperCase();
+  const displayName = (profile?.fullName || comment.author || "").trim();
   const edited = Boolean(comment.updatedAt && comment.updatedAt !== comment.createdAt);
   const commentReplyCount = comment.replyCount || 0;
   

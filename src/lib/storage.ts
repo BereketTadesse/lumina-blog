@@ -70,12 +70,19 @@ const KEYS = {
 
 const LOGOUT_URL = "https://weg-blog.onrender.com/api/users/logout";
 
+const isAbsoluteUrl = (value: string) =>
+  value.startsWith("http://") || value.startsWith("https://");
+
 const extractImageUrl = (
   value?: string | { secure_url?: string; url?: string } | null
 ): string => {
   if (!value) return "";
-  if (typeof value === "string") return value;
-  return value.secure_url || value.url || "";
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return isAbsoluteUrl(trimmed) ? trimmed : "";
+  }
+  const url = value.secure_url || value.url || "";
+  return isAbsoluteUrl(url) ? url : "";
 };
 
 const trimValue = (value?: string | null) => value?.trim() || "";
@@ -113,17 +120,17 @@ export const storage = {
   setProfiles: (p: Record<string, UserProfile>) => localStorage.setItem(KEYS.profiles, JSON.stringify(p)),
   getUserProfile: (username: string): UserProfile | null => {
     const all = storage.getProfiles();
-    return all[username] || null;
+    return all[username.trim()] || null;
   },
   setUserProfile: (username: string, profile: UserProfile) => {
     const all = storage.getProfiles();
-    all[username] = profile;
+    all[username.trim()] = profile;
     storage.setProfiles(all);
   },
 
   hydrateUserFromBackend: (backendUser: BackendUser, fallbackEmail = "") => {
-    const username = trimValue(backendUser.username);
-    const fullName = trimValue(backendUser.profileDetail?.fullName);
+    const username = (backendUser.username || "").trim();
+    const fullName = (backendUser.profileDetail?.fullName || "").trim();
     const bio = trimValue(backendUser.profileDetail?.bio);
     const about = trimValue(backendUser.profileDetail?.aboutMe);
     const profileImage = extractImageUrl(backendUser.profileDetail?.profilePic);
@@ -181,9 +188,6 @@ export const storage = {
       await fetch(LOGOUT_URL, {
         method: "POST",
         credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-        },
       });
     } catch {
       // Clear local state even if the network request fails.

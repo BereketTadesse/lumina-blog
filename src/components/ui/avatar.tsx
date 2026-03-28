@@ -1,20 +1,12 @@
 import * as React from "react";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
-
 import { cn } from "@/lib/utils";
 
-const failedImageSources = new Set<string>();
-
-const optimizeCloudinaryUrl = (src?: string) => {
-  if (!src || !src.includes("res.cloudinary.com") || !src.includes("/upload/")) {
-    return src;
-  }
-
-  if (/\/upload\/[^/]*_/.test(src)) {
-    return src;
-  }
-
-  return src.replace("/upload/", "/upload/f_auto,q_auto,w_160,h_160,c_fill/");
+/** Drop bare filenames / relative paths – only accept absolute http(s) URLs */
+const sanitizeImageUrl = (src?: string): string | undefined => {
+  if (!src) return undefined;
+  const trimmed = src.trim();
+  return trimmed.startsWith("http://") || trimmed.startsWith("https://") ? trimmed : undefined;
 };
 
 const Avatar = React.forwardRef<
@@ -33,32 +25,24 @@ const AvatarImage = React.forwardRef<
   HTMLImageElement,
   React.ImgHTMLAttributes<HTMLImageElement>
 >(({ className, onError, src, ...props }, ref) => {
-  const normalizedSrc = optimizeCloudinaryUrl(typeof src === "string" ? src : undefined);
-  const [currentSrc, setCurrentSrc] = React.useState<string | undefined>(() =>
-    normalizedSrc && !failedImageSources.has(normalizedSrc) ? normalizedSrc : undefined
-  );
+  const sanitized = sanitizeImageUrl(typeof src === "string" ? src : undefined);
+  const [failed, setFailed] = React.useState(false);
 
   React.useEffect(() => {
-    setCurrentSrc(
-      normalizedSrc && !failedImageSources.has(normalizedSrc) ? normalizedSrc : undefined
-    );
-  }, [normalizedSrc]);
+    setFailed(false);
+  }, [sanitized]);
 
-  if (!currentSrc) {
+  if (!sanitized || failed) {
     return null;
   }
 
   return (
     <img
       ref={ref}
-      src={currentSrc}
+      src={sanitized}
       className={cn("aspect-square h-full w-full", className)}
       onError={(event) => {
-        if (normalizedSrc) {
-          failedImageSources.add(normalizedSrc);
-        }
-
-        setCurrentSrc(undefined);
+        setFailed(true);
         onError?.(event);
       }}
       {...props}

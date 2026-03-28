@@ -1,18 +1,11 @@
 import { useEffect, useMemo, useState, type MouseEventHandler } from "react";
 import { cn } from "@/lib/utils";
 
-const failedImageSources = new Set<string>();
-
-const optimizeCloudinaryUrl = (src?: string) => {
-  if (!src || !src.includes("res.cloudinary.com") || !src.includes("/upload/")) {
-    return src;
-  }
-
-  if (/\/upload\/[^/]*_/.test(src)) {
-    return src;
-  }
-
-  return src.replace("/upload/", "/upload/f_auto,q_auto/");
+/** Drop bare filenames / relative paths – only accept absolute http(s) URLs */
+const sanitizeImageUrl = (src?: string): string | undefined => {
+  if (!src) return undefined;
+  const trimmed = src.trim();
+  return trimmed.startsWith("http://") || trimmed.startsWith("https://") ? trimmed : undefined;
 };
 
 interface BlogImageProps {
@@ -32,18 +25,14 @@ export const BlogImage = ({
   loading = "lazy",
   onClick,
 }: BlogImageProps) => {
-  const optimizedSrc = useMemo(() => optimizeCloudinaryUrl(src), [src]);
-  const [currentSrc, setCurrentSrc] = useState<string | undefined>(() =>
-    optimizedSrc && !failedImageSources.has(optimizedSrc) ? optimizedSrc : undefined
-  );
+  const sanitized = useMemo(() => sanitizeImageUrl(src), [src]);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setCurrentSrc(
-      optimizedSrc && !failedImageSources.has(optimizedSrc) ? optimizedSrc : undefined
-    );
-  }, [optimizedSrc]);
+    setFailed(false);
+  }, [sanitized]);
 
-  if (!currentSrc) {
+  if (!sanitized || failed) {
     return (
       <div
         className={cn(
@@ -59,15 +48,12 @@ export const BlogImage = ({
 
   return (
     <img
-      src={currentSrc}
+      src={sanitized}
       alt={alt}
       loading={loading}
       className={className}
       onClick={onClick}
-      onError={() => {
-        failedImageSources.add(currentSrc);
-        setCurrentSrc(undefined);
-      }}
+      onError={() => setFailed(true)}
     />
   );
 };

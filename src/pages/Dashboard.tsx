@@ -4,6 +4,7 @@ import { CreatePostModal } from "@/components/CreatePostModal";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { EditPostModal } from "@/components/EditPostModal";
 import { CommentItem } from "@/components/CommentItem";
+import { BlogImage } from "@/components/BlogImage";
 import { Post, storage } from "@/lib/storage";
 import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, toggleBlogDislike, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, toggleBlogLike, createBlogComment, createBlogCommentReply, deleteBlogComment, extractCreatedComment, updateBlogComment } from "@/lib/posts-api";
 import { INTERACTIONS_UPDATED_EVENT, interactions, type PostInteractions } from "@/lib/interactions";
@@ -620,8 +621,9 @@ const getDisplayCommentCount = (post: Post) =>
   Math.max(post.commentsCount ?? 0, interactions.get(post.id).commentsCount ?? 0);
 
 const getAuthorMeta = (post: Post) => {
-  const profile = storage.getUserProfile(post.authorUsername);
-  const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
+  const authorUsername = (post.authorUsername || "").trim();
+  const profile = storage.getUserProfile(authorUsername);
+  const authorName = (post.authorFullName || profile?.fullName || authorUsername).trim();
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
   const initials = authorName.slice(0, 2).toUpperCase();
 
@@ -943,7 +945,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
   return (
     <article className="group overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
       <button type="button" onClick={() => onOpen(post)} className="relative block aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]">
-        <img
+        <BlogImage
           src={post.coverImage}
           alt={post.title}
           className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -1178,7 +1180,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
           compact ? "aspect-[18/9]" : "aspect-[21/9]"
         )}
       >
-        <img
+        <BlogImage
           src={post.coverImage}
           alt={post.title}
           className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -1402,7 +1404,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
   return (
     <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
       <div className="relative aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]">
-        <img src={post.coverImage} alt={post.title} className="h-full w-full object-cover grayscale transition-all duration-1000 group-hover:grayscale-0" loading="lazy" />
+        <BlogImage src={post.coverImage} alt={post.title} className="h-full w-full object-cover grayscale transition-all duration-1000 group-hover:grayscale-0" loading="lazy" />
         <div className="absolute inset-0 flex items-end bg-gradient-to-t from-black/40 to-transparent p-6">
           <span className="rounded-full bg-[#2fd587] px-4 py-1.5 text-xs font-bold text-white">{post.tags[0] || "Feature"}</span>
         </div>
@@ -1504,7 +1506,7 @@ function TrendingPostItem({ post, onOpen }: { post: Post; onOpen: (post: Post) =
   return (
     <div onClick={() => onOpen(post)} className="group flex w-full cursor-pointer gap-4 text-left transition-all hover:scale-[1.02]">
       <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-2xl border border-zinc-100 dark:border-white/5">
-        <img src={post.coverImage} alt={post.title} className="h-full w-full object-cover transition-transform group-hover:scale-110" loading="lazy" />
+        <BlogImage src={post.coverImage} alt={post.title} className="h-full w-full object-cover transition-transform group-hover:scale-110" loading="lazy" />
       </div>
       <div className="min-w-0 flex-1 space-y-1">
         <h4 className="line-clamp-2 text-[14px] font-bold leading-tight transition-colors group-hover:text-primary dark:text-[#e1e2eb]">{post.title}</h4>

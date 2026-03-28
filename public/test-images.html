@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Image Debug Test</title>
+  <style>
+    body { font-family: sans-serif; background: #111; color: #eee; padding: 20px; margin: 0; }
+    h1 { color: #4ae183; margin-bottom: 4px; }
+    p { color: #9ca3af; font-size: 13px; margin: 0 0 12px; }
+    button { background: #4ae183; color: #111; font-weight: bold; padding: 10px 24px; border: none; border-radius: 8px; cursor: pointer; font-size: 15px; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    #status { margin: 12px 0; padding: 10px 14px; background: #1e1e1e; border-radius: 8px; font-size: 13px; color: #ccc; }
+    .post-card { background: #1a1a1a; border: 1px solid #2d2d2d; border-radius: 12px; padding: 16px 20px; margin: 14px 0; }
+    .post-card h3 { margin: 0 0 12px; font-size: 14px; color: #e5e7eb; }
+    .img-row { display: flex; gap: 16px; flex-wrap: wrap; }
+    .img-block { background: #111; border: 1px solid #2d2d2d; border-radius: 8px; padding: 10px; min-width: 220px; max-width: 340px; }
+    .img-block label { font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: .5px; color: #6b7280; display: block; margin-bottom: 6px; }
+    .url { font-size: 10px; color: #60a5fa; word-break: break-all; margin: 4px 0 8px; }
+    .status-line { font-size: 12px; font-weight: bold; margin: 4px 0; }
+    .status-line.ok   { color: #4ae183; }
+    .status-line.err  { color: #f87171; }
+    .status-line.warn { color: #fbbf24; }
+    img.thumb { width: 100%; height: 90px; object-fit: cover; border-radius: 6px; border: 2px solid #333; display: block; margin-top: 6px; }
+    img.thumb.ok  { border-color: #4ae183; }
+    img.thumb.err { border-color: #f87171; }
+    img.avatar-sm { width: 48px; height: 48px; border-radius: 50%; border: 2px solid #333; display: block; }
+    img.avatar-sm.ok  { border-color: #4ae183; }
+    img.avatar-sm.err { border-color: #f87171; }
+    .fetch-result { font-family: monospace; font-size: 11px; color: #a3e635; background: #0a1a0a; border: 1px solid #1a3a1a; border-radius: 6px; padding: 8px 10px; margin-top: 8px; white-space: pre-wrap; word-break: break-all; }
+    .fetch-result.err-block { color: #f87171; background: #1a0a0a; border-color: #3a1a1a; }
+  </style>
+</head>
+<body>
+  <h1>🔬 Image Debug Test</h1>
+  <p>Tests each image URL with both <strong>fetch()</strong> (shows HTTP status) and <strong>&lt;img&gt;</strong> (shows load result)</p>
+  <button id="btn" onclick="runTest()">▶ Fetch Posts &amp; Debug Images</button>
+  <div id="status">Ready.</div>
+  <div id="results"></div>
+
+<script>
+const API = 'https://weg-blog.onrender.com/api/posts/getAllBlogs';
+
+function setStatus(msg, color) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.style.color = color || '#ccc';
+}
+
+function extractBlogs(data) {
+  if (Array.isArray(data)) return data;
+  for (const key of ['blogs','posts','results','data']) {
+    if (Array.isArray(data[key])) return data[key];
+  }
+  return [];
+}
+
+function getUrl(val) {
+  if (!val) return null;
+  if (typeof val === 'string') return val.trim() || null;
+  return val.secure_url || val.url || null;
+}
+
+/** Try loading the URL with fetch() to get HTTP status code + CORS/network errors */
+async function probeUrl(url) {
+  try {
+    const r = await fetch(url, { method: 'GET', mode: 'no-cors' });
+    // no-cors: opaque response, status will be 0 but won't throw on CDN responses
+    return { ok: true, status: r.status, type: r.type, msg: `HTTP ${r.status} (${r.type})` };
+  } catch (e) {
+    return { ok: false, status: null, type: 'error', msg: `fetch() threw: ${e.message}` };
+  }
+}
+
+/** Try loading as an image to see onload/onerror */
+function probeImg(url, isAvatar) {
+  return new Promise(resolve => {
+    const img = document.createElement('img');
+    img.className = isAvatar ? 'avatar-sm' : 'thumb';
+    const timeout = setTimeout(() => {
+      resolve({ img, result: 'timeout', msg: '⏱ TIMEOUT after 8s — Cloudinary CDN not reachable' });
+    }, 8000);
+    img.onload = () => {
+      clearTimeout(timeout);
+      img.classList.add('ok');
+      resolve({ img, result: 'ok', msg: '✓ IMG LOADED successfully' });
+    };
+    img.onerror = (e) => {
+      clearTimeout(timeout);
+      img.classList.add('err');
+      resolve({ img, result: 'err', msg: `✗ IMG onerror fired — browser refused to load (bad URL, CORS, or 4xx/5xx)` });
+    };
+    img.src = url;
+  });
+}
+
+async function buildImageBlock(url, label, isAvatar) {
+  const block = document.createElement('div');
+  block.className = 'img-block';
+
+  const lbl = document.createElement('label');
+  lbl.textContent = label;
+  block.appendChild(lbl);
+
+  if (!url) {
+    const p = document.createElement('div');
+    p.className = 'status-line err';
+    p.textContent = '— No URL in API response';
+    block.appendChild(p);
+    return block;
+  }
+
+  const urlEl = document.createElement('div');
+  urlEl.className = 'url';
+  urlEl.textContent = url;
+  block.appendChild(urlEl);
+
+  // Run fetch probe first
+  const fetchStatus = document.createElement('div');
+  fetchStatus.className = 'status-line warn';
+  fetchStatus.textContent = '⏳ fetch() probing…';
+  block.appendChild(fetchStatus);
+
+  const fetchRes = await probeUrl(url);
+  const fetchBlock = document.createElement('div');
+  fetchBlock.className = 'fetch-result' + (fetchRes.ok ? '' : ' err-block');
+  fetchBlock.textContent = [
+    `fetch() mode:no-cors result:`,
+    `  ok:     ${fetchRes.ok}`,
+    `  status: ${fetchRes.status ?? 'n/a'}`,
+    `  type:   ${fetchRes.type}`,
+    `  msg:    ${fetchRes.msg}`,
+  ].join('\n');
+  fetchStatus.remove();
+  block.appendChild(fetchBlock);
+
+  // Then probe as <img>
+  const imgStatus = document.createElement('div');
+  imgStatus.className = 'status-line warn';
+  imgStatus.textContent = '⏳ <img> loading…';
+  block.appendChild(imgStatus);
+
+  const { img, result, msg } = await probeImg(url, isAvatar);
+  imgStatus.textContent = msg;
+  imgStatus.className = 'status-line ' + (result === 'ok' ? 'ok' : 'err');
+  block.appendChild(img);
+
+  return block;
+}
+
+async function runTest() {
+  const btn = document.getElementById('btn');
+  const results = document.getElementById('results');
+  results.innerHTML = '';
+  btn.disabled = true;
+  setStatus('⏳ Fetching posts…');
+
+  try {
+    const resp = await fetch(API, { credentials: 'include' });
+    setStatus(`📡 API Status: ${resp.status} ${resp.statusText}`, resp.ok ? '#4ae183' : '#f87171');
+
+    const data = await resp.json();
+    const blogs = extractBlogs(data);
+
+    if (!blogs.length) {
+      setStatus('⚠️ 0 posts returned!', '#fbbf24');
+      results.innerHTML = '<pre style="color:#f87171">' + JSON.stringify(data, null, 2).slice(0, 3000) + '</pre>';
+      return;
+    }
+
+    setStatus(`✅ Got ${blogs.length} posts. Testing images (may take up to 8s per image)…`);
+
+    for (let i = 0; i < Math.min(blogs.length, 5); i++) {
+      const blog = blogs[i];
+      const card = document.createElement('div');
+      card.className = 'post-card';
+
+      const title = document.createElement('h3');
+      title.textContent = `${i + 1}. ${blog.title || '(no title)'}`;
+      card.appendChild(title);
+
+      const row = document.createElement('div');
+      row.className = 'img-row';
+
+      const featUrl = getUrl(blog.featuredImage || blog.image || blog.coverImage);
+      const author = blog.author || blog.user || {};
+      const avatarUrl = getUrl((author.profileDetail || {}).profilePic);
+
+      // Run both probes sequentially so console is readable
+      row.appendChild(await buildImageBlock(featUrl, 'Featured Image', false));
+      row.appendChild(await buildImageBlock(avatarUrl, 'Author Avatar', true));
+
+      card.appendChild(row);
+      results.appendChild(card);
+    }
+
+    setStatus('✅ All probes complete.', '#4ae183');
+  } catch (err) {
+    setStatus(`❌ ${err.message}`, '#f87171');
+    results.innerHTML = '<pre style="color:#f87171">' + err.stack + '</pre>';
+  } finally {
+    btn.disabled = false;
+  }
+}
+</script>
+</body>
+</html>

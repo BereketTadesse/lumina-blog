@@ -67,16 +67,22 @@ const extractImageUrl = (
     if (!candidate) continue;
 
     if (typeof candidate === "string" && candidate.trim()) {
-      return candidate;
+      const trimmed = candidate.trim();
+      if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        return trimmed;
+      }
+      continue;
     }
 
     if (typeof candidate === "object") {
-      if (typeof candidate.secure_url === "string" && candidate.secure_url.trim()) {
-        return candidate.secure_url;
+      const secureUrl = typeof candidate.secure_url === "string" ? candidate.secure_url.trim() : "";
+      if (secureUrl.startsWith("http://") || secureUrl.startsWith("https://")) {
+        return secureUrl;
       }
 
-      if (typeof candidate.url === "string" && candidate.url.trim()) {
-        return candidate.url;
+      const url = typeof candidate.url === "string" ? candidate.url.trim() : "";
+      if (url.startsWith("http://") || url.startsWith("https://")) {
+        return url;
       }
     }
   }
@@ -185,11 +191,12 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
         excerpt: (blog?.content || content.trim()).slice(0, 120) + "...",
         coverImage,
         tags: [blog?.category || category],
-        authorUsername:
+        authorUsername: (
           blog?.author?.username ||
           blog?.user?.username ||
           user?.username ||
-          "Anonymous",
+          "Anonymous"
+        ).trim(),
         createdAt: blog?.createdAt || new Date().toISOString(),
       });
 

@@ -107,16 +107,22 @@ const extractImageUrl = (...candidates: ImageCandidate[]): string => {
     if (!candidate) continue;
 
     if (typeof candidate === "string" && candidate.trim()) {
-      return candidate;
+      const trimmed = candidate.trim();
+      if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        return trimmed;
+      }
+      continue;
     }
 
     if (typeof candidate === "object") {
-      if (typeof candidate.secure_url === "string" && candidate.secure_url.trim()) {
-        return candidate.secure_url;
+      const secureUrl = typeof candidate.secure_url === "string" ? candidate.secure_url.trim() : "";
+      if (secureUrl.startsWith("http://") || secureUrl.startsWith("https://")) {
+        return secureUrl;
       }
 
-      if (typeof candidate.url === "string" && candidate.url.trim()) {
-        return candidate.url;
+      const url = typeof candidate.url === "string" ? candidate.url.trim() : "";
+      if (url.startsWith("http://") || url.startsWith("https://")) {
+        return url;
       }
     }
   }
@@ -157,7 +163,7 @@ const toAuthorUsername = (blog: ApiBlog) => {
   const author = typeof blog.author === "object" && blog.author ? blog.author : null;
   const user = typeof blog.user === "object" && blog.user ? blog.user : null;
 
-  return (
+  const raw =
     author?.username ||
     user?.username ||
     author?.name ||
@@ -166,23 +172,25 @@ const toAuthorUsername = (blog: ApiBlog) => {
     (typeof blog.user === "string" ? blog.user : "") ||
     blog.username ||
     blog.authorName ||
-    "Anonymous"
-  );
+    "Anonymous";
+
+  return raw.trim();
 };
 
 const toAuthorFullName = (blog: ApiBlog) => {
   const author = typeof blog.author === "object" && blog.author ? blog.author : null;
   const user = typeof blog.user === "object" && blog.user ? blog.user : null;
 
-  return (
+  const raw =
     author?.profileDetail?.fullName ||
     user?.profileDetail?.fullName ||
     author?.fullName ||
     user?.fullName ||
     author?.name ||
     user?.name ||
-    ""
-  );
+    "";
+
+  return raw.trim();
 };
 
 const toAuthorProfileImage = (blog: ApiBlog) => {
@@ -287,6 +295,7 @@ const extractNextCursor = (payload: unknown): string | null => {
   const directCandidates = [
     data.nextCursor,
     data.next_cursor,
+    data.nextcursor,
     data.nextPageCursor,
     data.next_page_cursor,
   ];
@@ -308,6 +317,7 @@ const extractNextCursor = (payload: unknown): string | null => {
     const cursorCandidates = [
       nested.nextCursor,
       nested.next_cursor,
+      nested.nextcursor,
       nested.nextPageCursor,
       nested.next_page_cursor,
     ];
@@ -329,7 +339,13 @@ const extractHasMore = (payload: unknown, nextCursor: string | null): boolean =>
   }
 
   const data = payload as Record<string, unknown>;
-  const directCandidates = [data.hasMore, data.has_more, data.hasNextPage, data.has_next_page];
+  const directCandidates = [
+    data.hasMore,
+    data.has_more,
+    data.hasnextpage,
+    data.hasNextPage,
+    data.has_next_page,
+  ];
   const nestedCandidates = [data.pagination, data.pageInfo, data.page_info, data.meta];
 
   for (const candidate of directCandidates) {
@@ -347,6 +363,7 @@ const extractHasMore = (payload: unknown, nextCursor: string | null): boolean =>
     const hasMoreCandidates = [
       nested.hasMore,
       nested.has_more,
+      nested.hasnextpage,
       nested.hasNextPage,
       nested.has_next_page,
     ];
@@ -637,14 +654,6 @@ const runJsonMutation = async (
       if (response.ok) {
         return payload;
       }
-
-      console.error("JSON mutation request failed", {
-        url: candidate.url,
-        method: candidate.method,
-        body: candidate.body,
-        status: response.status,
-        payload,
-      });
 
       if (![400, 404, 405, 422].includes(response.status)) {
         throw new Error((payload.message as string) || "Request failed.");
@@ -1027,12 +1036,18 @@ export const incrementBlogShare = async (postId: string) => {
 };
 
 export const createBlogComment = async (postId: string, comment: string) => {
-  const url = `https://weg-blog.onrender.com/api/comments/createComment/${postId}`;
-
   return runJsonMutation([
-    { url, method: "POST", body: { comment } },
-    { url, method: "POST", body: { text: comment } },
-    { url, method: "POST", body: { content: comment } },
+    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { comment } },
+    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { text: comment } },
+    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { content: comment } },
+    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { comment, postId } },
+    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { content: comment, postId } },
+    { url: `${COMMENTS_API_URL}/${postId}`, method: "POST", body: { comment } },
+    { url: `${COMMENTS_API_URL}/${postId}`, method: "POST", body: { text: comment } },
+    { url: `${COMMENTS_API_URL}/${postId}`, method: "POST", body: { content: comment } },
+    { url: `${COMMENTS_API_URL}/create/${postId}`, method: "POST", body: { comment } },
+    { url: `${COMMENTS_API_URL}/create/${postId}`, method: "POST", body: { text: comment } },
+    { url: `${COMMENTS_API_URL}/create/${postId}`, method: "POST", body: { content: comment } },
   ]);
 };
 

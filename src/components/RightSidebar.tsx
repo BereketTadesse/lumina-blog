@@ -4,6 +4,7 @@ import { BlogDetailModal } from "./BlogDetailModal";
 import { useBlogs, toggleBlogLike } from "@/lib/posts-api";
 import { interactions, INTERACTIONS_UPDATED_EVENT } from "@/lib/interactions";
 import { useEffect, useState } from "react";
+import { BlogImage } from "./BlogImage";
 
 export const RightSidebar = () => {
   const [selectedBlog, setSelectedBlog] = useState<Post | null>(null);
@@ -58,7 +59,7 @@ export const RightSidebar = () => {
                 onClick={() => openBlog(post)}
               >
                 <div className="relative shrink-0">
-                  <img
+                  <BlogImage
                     src={post.coverImage}
                     alt={post.title}
                     className="h-[72px] w-[72px] rounded-2xl border border-border/50 object-cover shadow-sm transition-all group-hover:ring-2 group-hover:ring-primary/40"

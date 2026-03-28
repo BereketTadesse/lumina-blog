@@ -154,10 +154,11 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     year: "numeric",
   });
 
-  const profile = storage.getUserProfile(post.authorUsername);
-  const initials = post.authorUsername.slice(0, 2).toUpperCase();
+  const authorUsername = (post.authorUsername || "").trim();
+  const profile = storage.getUserProfile(authorUsername);
+  const initials = authorUsername.slice(0, 2).toUpperCase();
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
-  const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
+  const authorName = (post.authorFullName || profile?.fullName || authorUsername || "Anonymous").trim();
   const paragraphs = post.content
     .split(/\n\s*\n/)
     .map((paragraph) => paragraph.trim())
@@ -233,7 +234,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     if (commentPending) return;
 
     const user = storage.getUser();
-    const userProfile = user?.username ? storage.getUserProfile(user.username) : null;
+    const userProfile = user?.username ? storage.getUserProfile(user.username.trim()) : null;
     const nextComment = commentText.trim();
 
     try {
@@ -266,7 +267,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     if (commentPending) return;
 
     const user = storage.getUser();
-    const userProfile = user?.username ? storage.getUserProfile(user.username) : null;
+    const userProfile = user?.username ? storage.getUserProfile(user.username.trim()) : null;
     const nextReply = text.trim();
 
     try {
@@ -344,8 +345,8 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
 
   const currentUsername = storage.getUser()?.username;
   const currentUserId = storage.getUser()?.id;
-  const currentUserProfile = currentUsername ? storage.getUserProfile(currentUsername) : null;
-  const currentDisplayName = currentUserProfile?.fullName || currentUsername || "Anonymous";
+  const currentUserProfile = currentUsername ? storage.getUserProfile(currentUsername.trim()) : null;
+  const currentDisplayName = (currentUserProfile?.fullName || currentUsername || "Anonymous").trim();
   const currentAvatar = currentUserProfile?.profileImage || undefined;
   const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
 
