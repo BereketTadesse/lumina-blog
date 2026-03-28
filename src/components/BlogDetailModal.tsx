@@ -239,7 +239,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                                 <div className={cn("p-2 rounded-full transition-colors", disliked ? "bg-destructive/10" : "group-hover:bg-destructive/5")}>
                                     <ThumbsDown className="h-5 w-5" />
                                 </div>
-                                <span className="text-sm font-bold">Dislike {data.dislikes || 0}</span>
+                                <span className="text-sm font-bold">{data.dislikes || 0} Dislikes</span>
                             </button>
 
                             <button

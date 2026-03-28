@@ -857,7 +857,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
             className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
           >
             <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
-            Dislike {interaction.dislikes || 0}
+            {interaction.dislikes || 0} Dislikes
           </button>
           <button
             type="button"
@@ -872,7 +872,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
           </button>
           <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
             <Share2 className="h-5 w-5" />
-            Share {interaction.shares || 0}
+            {interaction.shares || 0} Shares
           </button>
         </div>
       </div>
@@ -1085,7 +1085,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
             className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
           >
             <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
-            Dislike {interaction.dislikes || 0}
+            {interaction.dislikes || 0} Dislikes
           </button>
           <button
             type="button"
@@ -1100,7 +1100,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
           </button>
           <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
             <Share2 className="h-5 w-5" />
-            Share {interaction.shares || 0}
+            {interaction.shares || 0} Shares
           </button>
         </div>
       </div>
@@ -1279,7 +1279,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
             className={cn("flex items-center gap-2 transition-colors hover:text-red-500", interaction.userDisliked && "text-red-500")}
           >
             <ThumbsDown className={cn("h-5 w-5", interaction.userDisliked && "fill-red-500")} />
-            Dislike {interaction.dislikes || 0}
+            {interaction.dislikes || 0} Dislikes
           </button>
           <button
             type="button"
@@ -1294,7 +1294,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
           </button>
           <button type="button" onClick={handleShare} className="flex items-center gap-2 transition-colors hover:text-primary">
             <Share2 className="h-5 w-5" />
-            Share {interaction.shares || 0}
+            {interaction.shares || 0} Shares
           </button>
         </div>
       </div>

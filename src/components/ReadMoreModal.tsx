@@ -388,8 +388,15 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
               disabled={reactionPending}
               className={cn("gap-1.5", currentData.userLiked && "font-semibold text-primary")}
             >
-              <ThumbsUp className={cn("h-4 w-4", currentData.userLiked && "fill-primary")} />
-              <span className="text-xs">{currentData.likes || ""}</span>
+              <ThumbsUp
+                className={cn(
+                  "h-4 w-4",
+                  (currentData.likes > 0 || currentData.userLiked) && "fill-primary text-primary"
+                )}
+              />
+              <span className="text-xs">
+                {currentData.likes > 0 ? `${currentData.likes} Likes` : "Likes"}
+              </span>
             </Button>
             <Button
               variant="ghost"
@@ -398,12 +405,23 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
               disabled={reactionPending}
               className={cn("gap-1.5", currentData.userDisliked && "font-semibold text-destructive")}
             >
-              <ThumbsDown className={cn("h-4 w-4", currentData.userDisliked && "fill-destructive")} />
-              <span className="text-xs">{currentData.dislikes || ""}</span>
+              <ThumbsDown
+                className={cn(
+                  "h-4 w-4",
+                  (currentData.dislikes > 0 || currentData.userDisliked) && "fill-destructive text-destructive"
+                )}
+              />
+              <span className="text-xs">
+                {currentData.dislikes > 0 ? `${currentData.dislikes} Dislikes` : "Dislikes"}
+              </span>
             </Button>
             <Button variant="ghost" size="sm" className="gap-1.5">
-              <MessageCircle className="h-4 w-4" />
-              <span className="text-xs">{currentData.commentsCount}</span>
+              <MessageCircle
+                className={cn("h-4 w-4", currentData.commentsCount > 0 && "text-primary")}
+              />
+              <span className="text-xs">
+                {currentData.commentsCount > 0 ? `${currentData.commentsCount} Comments` : "Comments"}
+              </span>
             </Button>
             <div className="ml-auto flex gap-1">
               <Button
@@ -415,8 +433,10 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
                 <Bookmark className={cn("h-4 w-4", bookmarked && "fill-primary")} />
               </Button>
               <Button variant="ghost" size="sm" onClick={handleShare} className="gap-1.5">
-                <Share2 className="h-4 w-4" />
-                <span className="text-xs">{currentData.shares || 0}</span>
+                <Share2 className={cn("h-4 w-4", currentData.shares > 0 && "text-primary")} />
+                <span className="text-xs">
+                  {currentData.shares > 0 ? `${currentData.shares} Shares` : "Shares"}
+                </span>
               </Button>
             </div>
           </div>
