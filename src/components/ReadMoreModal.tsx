@@ -332,7 +332,10 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[95vh] overflow-y-auto p-0 sm:max-w-4xl">
+      <DialogContent
+        key={post.id}
+        className="max-h-[95vh] overflow-y-auto p-0 sm:max-w-4xl"
+      >
         {post.coverImage && (
           <div className="relative flex max-h-[70vh] min-h-[260px] w-full items-center justify-center overflow-hidden rounded-t-lg bg-muted sm:min-h-[360px]">
             <img
@@ -380,13 +383,15 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             ))}
           </div>
 
-          <div className="flex items-center gap-1 border-b border-t py-2">
-            <Button
-              variant="ghost"
-              size="sm"
+          <div className="flex flex-wrap items-center gap-4 border-b border-t py-2 text-sm font-medium text-muted-foreground">
+            <button
+              type="button"
               onClick={handleLike}
               disabled={reactionPending}
-              className={cn("gap-1.5", currentData.userLiked && "font-semibold text-primary")}
+              className={cn(
+                "flex items-center gap-1.5 transition-colors hover:text-primary disabled:pointer-events-none disabled:opacity-50",
+                currentData.userLiked && "font-semibold text-primary"
+              )}
             >
               <ThumbsUp
                 className={cn(
@@ -394,16 +399,18 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
                   (currentData.likes > 0 || currentData.userLiked) && "fill-primary text-primary"
                 )}
               />
-              <span className="text-xs">
+              <span className="text-xs whitespace-nowrap">
                 {currentData.likes > 0 ? `${currentData.likes} Likes` : "Likes"}
               </span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
+            </button>
+            <button
+              type="button"
               onClick={handleDislike}
               disabled={reactionPending}
-              className={cn("gap-1.5", currentData.userDisliked && "font-semibold text-destructive")}
+              className={cn(
+                "flex items-center gap-1.5 transition-colors hover:text-destructive disabled:pointer-events-none disabled:opacity-50",
+                currentData.userDisliked && "font-semibold text-destructive"
+              )}
             >
               <ThumbsDown
                 className={cn(
@@ -411,18 +418,21 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
                   (currentData.dislikes > 0 || currentData.userDisliked) && "fill-destructive text-destructive"
                 )}
               />
-              <span className="text-xs">
+              <span className="text-xs whitespace-nowrap">
                 {currentData.dislikes > 0 ? `${currentData.dislikes} Dislikes` : "Dislikes"}
               </span>
-            </Button>
-            <Button variant="ghost" size="sm" className="gap-1.5">
+            </button>
+            <button
+              type="button"
+              className="flex items-center gap-1.5 transition-colors hover:text-primary"
+            >
               <MessageCircle
                 className={cn("h-4 w-4", currentData.commentsCount > 0 && "text-primary")}
               />
-              <span className="text-xs">
+              <span className="text-xs whitespace-nowrap">
                 {currentData.commentsCount > 0 ? `${currentData.commentsCount} Comments` : "Comments"}
               </span>
-            </Button>
+            </button>
             <div className="ml-auto flex gap-1">
               <Button
                 variant="ghost"
@@ -432,12 +442,16 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
               >
                 <Bookmark className={cn("h-4 w-4", bookmarked && "fill-primary")} />
               </Button>
-              <Button variant="ghost" size="sm" onClick={handleShare} className="gap-1.5">
+              <button
+                type="button"
+                onClick={handleShare}
+                className="flex items-center gap-1.5 transition-colors hover:text-primary"
+              >
                 <Share2 className={cn("h-4 w-4", currentData.shares > 0 && "text-primary")} />
-                <span className="text-xs">
+                <span className="text-xs whitespace-nowrap">
                   {currentData.shares > 0 ? `${currentData.shares} Shares` : "Shares"}
                 </span>
-              </Button>
+              </button>
             </div>
           </div>
 
