@@ -1123,6 +1123,12 @@ export const createBlogCommentReply = async (postId: string, parentCommentId: st
 
 export const updateBlogComment = async (commentId: string, comment: string) => {
   return runJsonMutation([
+    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PUT", body: { content: comment } },
+    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PATCH", body: { content: comment } },
+    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PUT", body: { comment } },
+    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PATCH", body: { comment } },
+    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PUT", body: { text: comment } },
+    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PATCH", body: { text: comment } },
     { url: `${COMMENTS_API_URL}/${commentId}`, method: "PUT", body: { content: comment } },
     { url: `${COMMENTS_API_URL}/${commentId}`, method: "PATCH", body: { content: comment } },
     { url: `${COMMENTS_API_URL}/updateComment/${commentId}`, method: "PUT", body: { content: comment } },
@@ -1146,6 +1152,8 @@ export const updateBlogComment = async (commentId: string, comment: string) => {
 
 export const deleteBlogComment = async (commentId: string) => {
   return runPostMutation([
+    { url: `${COMMENTS_API_URL}/deleteReply/${commentId}`, method: "DELETE" },
+    { url: `${COMMENTS_API_URL}/deleteReply/${commentId}`, method: "POST" },
     { url: `${COMMENTS_API_URL}/${commentId}`, method: "DELETE" },
     { url: `${COMMENTS_API_URL}/deleteComment/${commentId}`, method: "DELETE" },
     { url: `${COMMENTS_API_URL}/deleteComment/${commentId}`, method: "POST" },

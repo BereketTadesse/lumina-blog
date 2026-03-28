@@ -48,6 +48,8 @@ export const CommentItem = ({
   onDelete,
 }: CommentItemProps) => {
   const [isEditing, setIsEditing] = useState(false);
+  const [localText, setLocalText] = useState(comment.text);
+  const [localDeleted, setLocalDeleted] = useState(false);
   const [draft, setDraft] = useState(comment.text);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isReplying, setIsReplying] = useState(false);
@@ -57,6 +59,7 @@ export const CommentItem = ({
   const busy = activeCommentId === comment.id;
 
   useEffect(() => {
+    setLocalText(comment.text);
     setDraft(comment.text);
   }, [comment.text]);
 
@@ -106,14 +109,15 @@ export const CommentItem = ({
 
   const handleSave = async () => {
     const nextValue = draft.trim();
-    if (!nextValue || nextValue === comment.text) {
-      setDraft(comment.text);
+    if (!nextValue || nextValue === localText) {
+      setDraft(localText);
       setIsEditing(false);
       return;
     }
 
     try {
       await onSave?.(comment.id, nextValue);
+      setLocalText(nextValue);
       setIsEditing(false);
     } catch (error) {
       console.error("Comment edit failed", { commentId: comment.id, nextValue, error });
@@ -144,6 +148,8 @@ export const CommentItem = ({
     if (diffInSeconds < 31536000) return `${Math.floor(diffInSeconds / 604800)}w`;
     return `${Math.floor(diffInSeconds / 31536000)}y`;
   };
+
+  if (localDeleted) return null;
 
   return (
     <div className={cn("space-y-1 mb-4", depth === 0 && "mb-5 mt-1", depth === 1 && "pl-[44px] sm:pl-[52px] mb-3")}>
@@ -180,7 +186,7 @@ export const CommentItem = ({
                   size="sm"
                   className="rounded-full h-7 px-3 text-[11px]"
                   onClick={() => {
-                    setDraft(comment.text);
+                    setDraft(localText);
                     setIsEditing(false);
                   }}
                   disabled={busy}
@@ -211,7 +217,7 @@ export const CommentItem = ({
                     YOU
                   </span>
                 )}
-                <span className="text-foreground/90 whitespace-pre-wrap">{comment.text}</span>
+                <span className="text-foreground/90 whitespace-pre-wrap">{localText}</span>
               </div>
 
               <div className="mt-1 flex items-center gap-4 text-[12px] font-semibold text-muted-foreground">
@@ -276,6 +282,7 @@ export const CommentItem = ({
 
                 try {
                   await onDelete?.(comment.id);
+                  setLocalDeleted(true);
                   setConfirmDelete(false);
                 } catch {
                   // Keep the confirmation dialog open when deletion fails.
