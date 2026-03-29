@@ -3,6 +3,7 @@ export interface User {
   username: string;
   email: string;
   role: string;
+  following?: string[];
 }
 
 export interface Profile {
@@ -20,7 +21,7 @@ export interface UserProfile {
   about: string;
 }
 
-interface BackendProfileDetail {
+export interface BackendProfileDetail {
   profilePic?: string | { secure_url?: string; url?: string } | null;
   bio?: string | null;
   fullName?: string | null;
@@ -29,7 +30,7 @@ interface BackendProfileDetail {
   birthDate?: string | null;
 }
 
-interface BackendUser {
+export interface BackendUser {
   _id?: string;
   id?: string;
   username?: string;
@@ -46,6 +47,7 @@ export interface Post {
   coverImage: string;
   tags: string[];
   authorUsername: string;
+  authorId?: string;
   authorFullName?: string;
   authorProfileImage?: string;
   createdAt: string;
@@ -71,7 +73,20 @@ const KEYS = {
 const LOGOUT_URL = "https://weg-blog.onrender.com/api/users/logout";
 
 const isAbsoluteUrl = (value: string) =>
-  value.startsWith("http://") || value.startsWith("https://");
+  value.startsWith("http://") || value.startsWith("https://") || value.startsWith("//");
+
+const CLOUDINARY_BASE = "https://res.cloudinary.com/dqehxoxxh/image/upload/";
+
+const normalizeUrl = (url: string) => {
+  const trimmed = url.trim();
+  if (trimmed.startsWith("//")) return `https:${trimmed}`;
+  if (isAbsoluteUrl(trimmed)) return trimmed;
+  // If it's a relative path starting with / or just an ID, prefix it.
+  if (trimmed.match(/\.(png|jpg|jpeg|webp|gif|svg)$|v\d+/i)) {
+    return `${CLOUDINARY_BASE}${trimmed.startsWith('/') ? trimmed.slice(1) : trimmed}`;
+  }
+  return trimmed;
+};
 
 const extractImageUrl = (
   value?: string | { secure_url?: string; url?: string } | null
@@ -79,10 +94,10 @@ const extractImageUrl = (
   if (!value) return "";
   if (typeof value === "string") {
     const trimmed = value.trim();
-    return isAbsoluteUrl(trimmed) ? trimmed : "";
+    return trimmed ? normalizeUrl(trimmed) : "";
   }
-  const url = value.secure_url || value.url || "";
-  return isAbsoluteUrl(url) ? url : "";
+  const url = (value.secure_url || value.url || "").trim();
+  return url ? normalizeUrl(url) : "";
 };
 
 const trimValue = (value?: string | null) => value?.trim() || "";
@@ -142,6 +157,7 @@ export const storage = {
       username,
       email: trimValue(backendUser.email) || fallbackEmail,
       role: trimValue(backendUser.role) || "user",
+      following: (backendUser as any).following || storage.getUser()?.following || [],
     });
 
     if (bio) {
@@ -203,5 +219,7 @@ export const storage = {
     localStorage.removeItem(KEYS.profileImage);
     localStorage.removeItem(KEYS.bio);
     localStorage.removeItem(KEYS.profile);
+    localStorage.removeItem(KEYS.profiles);
+    localStorage.removeItem(KEYS.posts);
   },
 };

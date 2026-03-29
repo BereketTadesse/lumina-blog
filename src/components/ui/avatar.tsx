@@ -6,7 +6,15 @@ import { cn } from "@/lib/utils";
 const sanitizeImageUrl = (src?: string): string | undefined => {
   if (!src) return undefined;
   const trimmed = src.trim();
-  return trimmed.startsWith("http://") || trimmed.startsWith("https://") ? trimmed : undefined;
+  if (trimmed.startsWith("//")) return `https:${trimmed}`;
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed;
+  
+  // If it's a relative path or a Cloudinary ID, try to prefix it
+  if (trimmed.length > 0 && !trimmed.includes(" ")) {
+    const CLOUDINARY_BASE = "https://res.cloudinary.com/dqehxoxxh/image/upload/";
+    return `${CLOUDINARY_BASE}${trimmed.startsWith('/') ? trimmed.slice(1) : trimmed}`;
+  }
+  return undefined;
 };
 
 const Avatar = React.forwardRef<
@@ -40,6 +48,7 @@ const AvatarImage = React.forwardRef<
     <img
       ref={ref}
       src={sanitized}
+      crossOrigin="anonymous"
       className={cn("aspect-square h-full w-full", className)}
       onError={(event) => {
         setFailed(true);

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { storage } from "@/lib/storage";
+import { fetchFollowingList } from "@/lib/posts-api";
 
 const ME_URL = "https://weg-blog.onrender.com/api/users/me";
 
@@ -65,6 +66,13 @@ export const AuthSessionManager = () => {
 
         storage.setIsLoggedIn(true);
         storage.hydrateUserFromBackend(backendUser);
+
+        // Fetch and hydrate following list
+        const following = await fetchFollowingList();
+        const user = storage.getUser();
+        if (user) {
+          storage.setUser({ ...user, following });
+        }
 
         const profileDetail = backendUser.profileDetail;
         const isComplete = Boolean(profileDetail?.fullName?.trim() && profileDetail?.bio?.trim());

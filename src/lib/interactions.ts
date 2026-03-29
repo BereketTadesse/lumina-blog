@@ -149,6 +149,13 @@ export interface InteractionsUpdatedDetail {
   postId?: string;
 }
 
+export const FOLLOW_UPDATED_EVENT = "lumina:follow-updated";
+
+export interface FollowUpdatedDetail {
+  authorId: string;
+  isFollowing: boolean;
+}
+
 function getAll(): Record<string, PostInteractions> {
   const raw = localStorage.getItem(KEY);
   return raw ? JSON.parse(raw) : {};

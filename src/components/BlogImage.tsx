@@ -5,7 +5,14 @@ import { cn } from "@/lib/utils";
 const sanitizeImageUrl = (src?: string): string | undefined => {
   if (!src) return undefined;
   const trimmed = src.trim();
-  return trimmed.startsWith("http://") || trimmed.startsWith("https://") ? trimmed : undefined;
+  if (trimmed.startsWith("//")) return `https:${trimmed}`;
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed;
+  // If it's a relative path or just an ID, prefix with Cloudinary base
+  if (trimmed.match(/\.(png|jpg|jpeg|webp|gif|svg)$|v\d+/i)) {
+    const CLOUDINARY_BASE = "https://res.cloudinary.com/dqehxoxxh/image/upload/";
+    return `${CLOUDINARY_BASE}${trimmed.startsWith('/') ? trimmed.slice(1) : trimmed}`;
+  }
+  return undefined;
 };
 
 interface BlogImageProps {
@@ -22,7 +29,7 @@ export const BlogImage = ({
   alt,
   className,
   fallbackClassName,
-  loading = "lazy",
+  loading = "eager",
   onClick,
 }: BlogImageProps) => {
   const sanitized = useMemo(() => sanitizeImageUrl(src), [src]);
@@ -51,6 +58,7 @@ export const BlogImage = ({
       src={sanitized}
       alt={alt}
       loading={loading}
+      crossOrigin="anonymous"
       className={className}
       onClick={onClick}
       onError={() => setFailed(true)}

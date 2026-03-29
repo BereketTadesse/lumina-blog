@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
+import { useNavigate } from "react-router-dom";
 import {
   INTERACTIONS_UPDATED_EVENT,
   interactions,
   InteractionsUpdatedDetail,
   PostInteractions,
+  FOLLOW_UPDATED_EVENT,
+  FollowUpdatedDetail,
 } from "@/lib/interactions";
 import {
   Calendar,
@@ -32,10 +35,10 @@ import {
   deleteBlogComment,
   extractCreatedComment,
   fetchCommentsByPost,
-  incrementBlogShare,
-  toggleBlogDislike,
   toggleBlogLike,
+  unfollowUser,
   updateBlogComment,
+  followUser,
 } from "@/lib/posts-api";
 
 interface PostCardProps {
@@ -58,6 +61,26 @@ export const PostCard = ({
   onDelete,
   deleting = false,
 }: PostCardProps) => {
+  const navigate = useNavigate();
+  const user = storage.getUser();
+  const isOwnPost = user?.username === post.authorUsername;
+  const [isFollowing, setIsFollowing] = useState(() => {
+    if (!user?.following || !post.authorId) return false;
+    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === post.authorId);
+  });
+  const [followPending, setFollowPending] = useState(false);
+
+  useEffect(() => {
+    const handleFollowUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<FollowUpdatedDetail>).detail;
+      if (detail.authorId === post.authorId) {
+        setIsFollowing(detail.isFollowing);
+      }
+    };
+
+    window.addEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+    return () => window.removeEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+  }, [post.authorId]);
   const [data, setData] = useState<PostInteractions>(() => interactions.get(post.id));
   const [showComments, setShowComments] = useState(false);
   const [commentText, setCommentText] = useState("");
@@ -210,6 +233,28 @@ export const PostCard = ({
     }
   };
 
+  const handleFollow = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (followPending || !post.authorId) return;
+    
+    setFollowPending(true);
+    try {
+      if (isFollowing) {
+        await unfollowUser(post.authorId);
+        setIsFollowing(false);
+        toast.success(`Unfollowed ${authorName}`);
+      } else {
+        await followUser(post.authorId);
+        setIsFollowing(true);
+        toast.success(`Following ${authorName}`);
+      }
+    } catch {
+      toast.error("Failed to update follow status.");
+    } finally {
+      setFollowPending(false);
+    }
+  };
+
   const handleComment = async () => {
     if (!commentText.trim()) return;
     if (commentPending) return;
@@ -314,19 +359,41 @@ export const PostCard = ({
   return (
     <article className="group overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-white/8 dark:bg-white/[0.045] dark:shadow-[0_24px_60px_rgba(0,0,0,0.34)]">
       <div className="flex items-center gap-3 px-6 pb-4 pt-6">
-        <Avatar className="h-9 w-9">
-          <AvatarImage src={authorImage} alt={authorName} />
-          <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
-            {initials}
-          </AvatarFallback>
-        </Avatar>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-card-foreground">{authorName}</p>
-          <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Calendar className="h-3 w-3" />
-            {date}
-          </p>
-        </div>
+        <button 
+          type="button"
+          onClick={() => navigate(`/profile/${post.authorUsername}`)}
+          className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
+        >
+          <Avatar className="h-9 w-9">
+            <AvatarImage src={authorImage} alt={authorName} />
+            <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
+              {initials}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-card-foreground">{authorName}</p>
+            <p className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Calendar className="h-3 w-3" />
+              {date}
+            </p>
+          </div>
+        </button>
+        
+        {!isOwnPost && !canManage && (
+          <Button
+            type="button"
+            size="sm"
+            variant={isFollowing ? "outline" : "ghost"}
+            onClick={handleFollow}
+            disabled={followPending}
+            className={cn(
+               "h-8 rounded-full text-xs font-bold text-primary hover:bg-primary/10 hover:text-primary",
+               isFollowing && "border-primary/20 bg-primary/5"
+            )}
+          >
+            {isFollowing ? "Following" : "Follow"}
+          </Button>
+        )}
         {canManage && (
           <div className="flex items-center gap-2">
             <Button

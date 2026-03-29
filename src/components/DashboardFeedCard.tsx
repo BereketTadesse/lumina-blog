@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,8 +13,8 @@ import { cn, createPostShareUrl } from "@/lib/utils";
 import { BlogImage } from "@/components/BlogImage";
 import { Calendar, Ellipsis, MessageCircle, Pencil, Share2, ThumbsUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { interactions } from "@/lib/interactions";
-import { incrementBlogShare, toggleBlogDislike, toggleBlogLike } from "@/lib/posts-api";
+import { interactions, FOLLOW_UPDATED_EVENT, type FollowUpdatedDetail } from "@/lib/interactions";
+import { followUser, incrementBlogShare, toggleBlogDislike, toggleBlogLike, unfollowUser } from "@/lib/posts-api";
 
 interface DashboardFeedCardProps {
   post: Post;
@@ -48,6 +49,27 @@ export const DashboardFeedCard = ({
   onEdit,
   onDelete,
 }: DashboardFeedCardProps) => {
+  const navigate = useNavigate();
+  const user = storage.getUser();
+  const isOwnPost = user?.username === post.authorUsername;
+  const [isFollowing, setIsFollowing] = useState(() => {
+    if (!user?.following || !post.authorId) return false;
+    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === post.authorId);
+  });
+  const [followPending, setFollowPending] = useState(false);
+
+  useEffect(() => {
+    const handleFollowUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<FollowUpdatedDetail>).detail;
+      if (detail.authorId === post.authorId) {
+        setIsFollowing(detail.isFollowing);
+      }
+    };
+
+    window.addEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+    return () => window.removeEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+  }, [post.authorId]);
+
   const profile = useMemo(() => storage.getUserProfile(post.authorUsername), [post.authorUsername]);
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
   const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
@@ -154,6 +176,28 @@ export const DashboardFeedCard = ({
     }
   };
 
+  const handleFollow = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (followPending || !post.authorId) return;
+    
+    setFollowPending(true);
+    try {
+      if (isFollowing) {
+        await unfollowUser(post.authorId);
+        setIsFollowing(false);
+        toast.success(`Unfollowed ${authorName}`);
+      } else {
+        await followUser(post.authorId);
+        setIsFollowing(true);
+        toast.success(`Following ${authorName}`);
+      }
+    } catch {
+      toast.error("Failed to update follow status.");
+    } finally {
+      setFollowPending(false);
+    }
+  };
+
   if (compact) {
     return (
       <article className="overflow-hidden rounded-[20px] border border-slate-200 bg-white shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_20px_60px_rgba(0,0,0,0.22)]">
@@ -167,13 +211,19 @@ export const DashboardFeedCard = ({
           </div>
           <div className="flex flex-1 flex-col p-5">
             <div className="mb-4 flex items-center gap-3">
-              <Avatar className="h-8 w-8 border border-slate-200 dark:border-white/10">
-                <AvatarImage src={authorImage} alt={authorName} />
-                <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#32353c] dark:text-[#e1e2eb]">
-                  {initials}
-                </AvatarFallback>
-              </Avatar>
-              <p className="text-xs font-bold text-slate-900 dark:text-[#e1e2eb]">{authorName}</p>
+              <button 
+                type="button"
+                onClick={() => navigate(`/profile/${post.authorUsername}`)}
+                className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
+              >
+                <Avatar className="h-8 w-8 border border-slate-200 dark:border-white/10">
+                  <AvatarImage src={authorImage} alt={authorName} />
+                  <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#32353c] dark:text-[#e1e2eb]">
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                <p className="text-xs font-bold text-slate-900 dark:text-[#e1e2eb]">{authorName}</p>
+              </button>
               <span className="ml-auto text-[10px] uppercase tracking-[0.28em] text-slate-500 dark:text-[#8e9196]">
                 {timeLabel}
               </span>
@@ -223,19 +273,25 @@ export const DashboardFeedCard = ({
     <article className="overflow-hidden rounded-[22px] border border-slate-200 bg-white shadow-[0_22px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_22px_70px_rgba(0,0,0,0.24)]">
       <div className="flex items-center justify-between p-5">
         <div className="flex items-center gap-3">
-          <Avatar className="h-10 w-10 border border-slate-200 dark:border-white/10">
-            <AvatarImage src={authorImage} alt={authorName} />
-            <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#32353c] dark:text-[#e1e2eb]">
-              {initials}
-            </AvatarFallback>
-          </Avatar>
-          <div>
-            <p className="text-sm font-bold text-slate-900 dark:text-[#e1e2eb]">{authorName}</p>
-            <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.24em] text-slate-500 dark:text-[#8e9196]">
-              <Calendar className="h-3 w-3" />
-              <span>{featured ? timeLabel : dateLabel}</span>
+          <button 
+            type="button"
+            onClick={() => navigate(`/profile/${post.authorUsername}`)}
+            className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
+          >
+            <Avatar className="h-10 w-10 border border-slate-200 dark:border-white/10">
+              <AvatarImage src={authorImage} alt={authorName} />
+              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#32353c] dark:text-[#e1e2eb]">
+                {initials}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-[#e1e2eb]">{authorName}</p>
+              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.24em] text-slate-500 dark:text-[#8e9196]">
+                <Calendar className="h-3 w-3" />
+                <span>{featured ? timeLabel : dateLabel}</span>
+              </div>
             </div>
-          </div>
+          </button>
         </div>
 
         {canManage ? (
@@ -261,9 +317,21 @@ export const DashboardFeedCard = ({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
-          <button type="button" className="rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#c4c6cc] dark:hover:bg-[#272a31] dark:hover:text-white">
-            <Ellipsis className="h-4 w-4" />
-          </button>
+          !isOwnPost && (
+            <Button
+              type="button"
+              size="sm"
+              variant={isFollowing ? "outline" : "default"}
+              onClick={handleFollow}
+              disabled={followPending}
+              className={cn(
+                "h-8 rounded-full px-4 text-[11px] font-bold uppercase tracking-wider",
+                !isFollowing && "bg-emerald-600 text-white hover:bg-emerald-700"
+              )}
+            >
+              {isFollowing ? "Following" : "Follow"}
+            </Button>
+          )
         )}
       </div>
 

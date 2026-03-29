@@ -42,7 +42,7 @@ const App = () => (
             <Route path="/dashboard" element={<RequireOnboardingComplete><Dashboard /></RequireOnboardingComplete>} />
             <Route path="/analytics" element={<RequireOnboardingComplete><Analytics /></RequireOnboardingComplete>} />
             <Route path="/explore" element={<Explore />} />
-            <Route path="/profile" element={<RequireOnboardingComplete><Profile /></RequireOnboardingComplete>} />
+            <Route path="/profile/:username?" element={<RequireOnboardingComplete><Profile /></RequireOnboardingComplete>} />
             <Route path="/forgot-password" element={<RedirectIfLoggedIn><ForgotPassword /></RedirectIfLoggedIn>} />
             <Route path="/reset-password/:token" element={<RedirectIfLoggedIn><ResetPassword /></RedirectIfLoggedIn>} />
             <Route path="/posts/:slug" element={<PostBySlug />} />

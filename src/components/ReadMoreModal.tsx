@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Post, storage } from "@/lib/storage";
+import { useNavigate } from "react-router-dom";
 import {
   INTERACTIONS_UPDATED_EVENT,
   interactions,
   InteractionsUpdatedDetail,
   PostInteractions,
+  FOLLOW_UPDATED_EVENT,
+  type FollowUpdatedDetail,
 } from "@/lib/interactions";
 import {
   Dialog,
@@ -38,7 +41,9 @@ import {
   incrementBlogShare,
   toggleBlogDislike,
   toggleBlogLike,
+  unfollowUser,
   updateBlogComment,
+  followUser,
 } from "@/lib/posts-api";
 
 interface Props {
@@ -51,6 +56,26 @@ const countComments = (comments: PostInteractions["comments"]): number =>
   comments.reduce((total, comment) => total + 1 + countComments(comment.replies ?? []), 0);
 
 export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
+  const navigate = useNavigate();
+  const user = storage.getUser();
+  const isOwnPost = user?.username === post?.authorUsername;
+  const [isFollowing, setIsFollowing] = useState(() => {
+    if (!user?.following || !post?.authorId) return false;
+    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === post.authorId);
+  });
+  const [followPending, setFollowPending] = useState(false);
+
+  useEffect(() => {
+    const handleFollowUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<FollowUpdatedDetail>).detail;
+      if (detail.authorId === post?.authorId) {
+        setIsFollowing(detail.isFollowing);
+      }
+    };
+
+    window.addEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+    return () => window.removeEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+  }, [post?.authorId]);
   const [data, setData] = useState<PostInteractions | null>(null);
   const [commentText, setCommentText] = useState("");
   const [bookmarked, setBookmarked] = useState(false);
@@ -335,6 +360,27 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     }
   };
 
+  const handleFollow = async () => {
+    if (followPending || !post?.authorId) return;
+    
+    setFollowPending(true);
+    try {
+      if (isFollowing) {
+        await unfollowUser(post.authorId);
+        setIsFollowing(false);
+        toast.success(`Unfollowed ${authorName}`);
+      } else {
+        await followUser(post.authorId);
+        setIsFollowing(true);
+        toast.success(`Following ${authorName}`);
+      }
+    } catch {
+      toast.error("Failed to update follow status.");
+    } finally {
+      setFollowPending(false);
+    }
+  };
+
   const focusCommentInput = () => {
     setShowComments(true);
     requestAnimationFrame(() => {
@@ -380,20 +426,45 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             </DialogTitle>
           </DialogHeader>
 
-          <div className="flex items-center gap-3">
-            <Avatar className="h-10 w-10">
-              <AvatarImage src={authorImage} alt={authorName} />
-              <AvatarFallback className="bg-accent text-sm font-semibold text-accent-foreground">
-                {initials}
-              </AvatarFallback>
-            </Avatar>
-            <div>
-              <p className="text-sm font-medium">{authorName}</p>
-              <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Calendar className="h-3 w-3" />
-                {date}
-              </p>
-            </div>
+          <div className="flex items-center justify-between">
+            <button 
+              type="button"
+              onClick={() => {
+                onOpenChange(false);
+                navigate(`/profile/${authorUsername}`);
+              }}
+              className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
+            >
+              <Avatar className="h-10 w-10">
+                <AvatarImage src={authorImage} alt={authorName} />
+                <AvatarFallback className="bg-accent text-sm font-semibold text-accent-foreground">
+                  {initials}
+                </AvatarFallback>
+              </Avatar>
+              <div>
+                <p className="text-sm font-medium">{authorName}</p>
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Calendar className="h-3 w-3" />
+                  {date}
+                </p>
+              </div>
+            </button>
+            
+            {!isOwnPost && (
+              <Button
+                type="button"
+                size="sm"
+                variant={isFollowing ? "outline" : "ghost"}
+                onClick={handleFollow}
+                disabled={followPending}
+                className={cn(
+                   "h-8 rounded-full text-xs font-bold text-primary hover:bg-primary/10 hover:text-primary",
+                   isFollowing && "border-primary/20 bg-primary/5"
+                )}
+              >
+                {isFollowing ? "Following" : "Follow"}
+              </Button>
+            )}
           </div>
 
           <div className="space-y-4 text-[15px] leading-8 text-foreground/85 sm:text-base">

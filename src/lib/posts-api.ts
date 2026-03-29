@@ -1,14 +1,18 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Post, storage } from "@/lib/storage";
-import { Comment, interactions } from "@/lib/interactions";
+import { Post, storage, type BackendUser } from "@/lib/storage";
+import { Comment, interactions, FOLLOW_UPDATED_EVENT } from "@/lib/interactions";
+import type { FollowUpdatedDetail } from "@/lib/interactions";
 
 const BLOGS_API_URL = "https://weg-blog.onrender.com/api/posts/getAllBlogs";
 const USER_BLOGS_API_URL = "https://weg-blog.onrender.com/api/posts/user";
 const POSTS_API_URL = "https://weg-blog.onrender.com/api/posts";
 const COMMENTS_API_URL = "https://weg-blog.onrender.com/api/comments";
+const USERS_API_URL = "https://weg-blog.onrender.com/api/users";
 const COMMENT_PREFETCH_CONCURRENCY = 2;
 
 type ApiAuthor = {
+  _id?: string;
+  id?: string;
   username?: string;
   fullName?: string;
   name?: string;
@@ -103,26 +107,39 @@ type ImageCandidate =
   | undefined;
 
 const extractImageUrl = (...candidates: ImageCandidate[]): string => {
+  const CLOUDINARY_BASE = "https://res.cloudinary.com/dqehxoxxh/image/upload/";
+  const isAbsolute = (url: string) =>
+    url.startsWith("http://") || url.startsWith("https://") || url.startsWith("//");
+  const normalize = (url: string) => {
+    const trimmed = url.trim();
+    if (trimmed.startsWith("//")) return `https:${trimmed}`;
+    if (isAbsolute(trimmed)) return trimmed;
+    if (trimmed.match(/\.(png|jpg|jpeg|webp|gif|svg)$|v\d+/i)) {
+      return `${CLOUDINARY_BASE}${trimmed.startsWith('/') ? trimmed.slice(1) : trimmed}`;
+    }
+    return trimmed;
+  };
+
   for (const candidate of candidates) {
     if (!candidate) continue;
 
     if (typeof candidate === "string" && candidate.trim()) {
       const trimmed = candidate.trim();
-      if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-        return trimmed;
+      if (trimmed) {
+        return normalize(trimmed);
       }
       continue;
     }
 
     if (typeof candidate === "object") {
       const secureUrl = typeof candidate.secure_url === "string" ? candidate.secure_url.trim() : "";
-      if (secureUrl.startsWith("http://") || secureUrl.startsWith("https://")) {
-        return secureUrl;
+      if (secureUrl) {
+        return normalize(secureUrl);
       }
 
       const url = typeof candidate.url === "string" ? candidate.url.trim() : "";
-      if (url.startsWith("http://") || url.startsWith("https://")) {
-        return url;
+      if (url) {
+        return normalize(url);
       }
     }
   }
@@ -175,6 +192,13 @@ const toAuthorUsername = (blog: ApiBlog) => {
     "Anonymous";
 
   return raw.trim();
+};
+
+const toAuthorId = (blog: ApiBlog) => {
+  const author = typeof blog.author === "object" && blog.author ? blog.author : null;
+  const user = typeof blog.user === "object" && blog.user ? blog.user : null;
+
+  return author?._id || author?.id || user?._id || user?.id || "";
 };
 
 const toAuthorFullName = (blog: ApiBlog) => {
@@ -236,6 +260,7 @@ const normalizeBlog = (blog: ApiBlog, index: number): Post => {
     ),
     tags,
     authorUsername: toAuthorUsername(blog),
+    authorId: toAuthorId(blog),
     authorFullName: toAuthorFullName(blog),
     authorProfileImage: toAuthorProfileImage(blog),
     createdAt: blog.createdAt || blog.updatedAt || new Date().toISOString(),
@@ -1002,6 +1027,72 @@ export const deleteBlogPost = async (postId: string) => {
     { url: `${POSTS_API_URL}/${postId}`, method: "DELETE" },
     { url: `${POSTS_API_URL}/deleteBlog/${postId}`, method: "DELETE" },
   ]);
+};
+
+export const followUser = async (targetUserId: string) => {
+  const result = await runPostMutation([
+    { url: `${USERS_API_URL}/follow/${targetUserId}`, method: "POST" },
+  ]);
+
+  const user = storage.getUser();
+  if (user) {
+    const following = [...(user.following || [])];
+    if (!following.includes(targetUserId)) {
+      following.push(targetUserId);
+      storage.setUser({ ...user, following });
+    }
+  }
+
+  window.dispatchEvent(
+    new CustomEvent(FOLLOW_UPDATED_EVENT, {
+      detail: { authorId: targetUserId, isFollowing: true },
+    })
+  );
+
+  return result;
+};
+
+export const unfollowUser = async (targetUserId: string) => {
+  const result = await runPostMutation([
+    { url: `${USERS_API_URL}/unfollow/${targetUserId}`, method: "POST" },
+  ]);
+
+  const user = storage.getUser();
+  if (user) {
+    const following = (user.following || []).filter((id) => id !== targetUserId);
+    storage.setUser({ ...user, following });
+  }
+
+  window.dispatchEvent(
+    new CustomEvent(FOLLOW_UPDATED_EVENT, {
+      detail: { authorId: targetUserId, isFollowing: false },
+    })
+  );
+
+  return result;
+};
+
+export const fetchFollowingList = async (): Promise<string[]> => {
+  try {
+    const response = await fetch(`${USERS_API_URL}/following`, { credentials: "include" });
+    if (!response.ok) return [];
+    const data = await response.json();
+    const following = data.following || [];
+    return following.map((f: any) => f._id || f.id);
+  } catch {
+    return [];
+  }
+};
+
+export const fetchUserProfile = async (username: string): Promise<BackendUser | null> => {
+  try {
+    const response = await fetch(`${USERS_API_URL}/profile/${username}`, { credentials: "include" });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data.user || data;
+  } catch {
+    return null;
+  }
 };
 
 export const toggleBlogLike = async (postId: string) => {

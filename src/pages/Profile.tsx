@@ -1,14 +1,15 @@
 import { useRef, useState, useEffect, type ChangeEvent, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CreatePostModal } from "@/components/CreatePostModal";
+import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { cn } from "@/lib/utils";
-import { storage, type Post } from "@/lib/storage";
-import { useBlogs, toggleBlogLike } from "@/lib/posts-api";
+import { storage, type Post, type BackendUser } from "@/lib/storage";
+import { useBlogs, toggleBlogLike, followUser, unfollowUser, fetchUserProfile } from "@/lib/posts-api";
 import { interactions, INTERACTIONS_UPDATED_EVENT } from "@/lib/interactions";
 import {
   Bell,
@@ -31,17 +32,22 @@ import {
 import { toast } from "sonner";
 
 const AUTHOR_SUGGESTIONS = [
-  { name: "Elena Vance", specialty: "Science Writer" },
-  { name: "Marcus Thorne", specialty: "Tech Ethics" },
+  { name: "Elena Vance", specialty: "Science Writer", username: "elena_vance" },
+  { name: "Marcus Thorne", specialty: "Tech Ethics", username: "marcus_t" },
 ];
 
 const Profile = () => {
   const navigate = useNavigate();
+  const { username } = useParams();
   const user = storage.getUser();
   const profile = storage.getProfile();
-  const [editing, setEditing] = useState(false);
+  const isOwnProfile = !username || username === user?.username;
+  const [isFollowing, setIsFollowing] = useState(false);
+  const [followPending, setFollowPending] = useState(false);
   const [search, setSearch] = useState("");
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [, setInteractionVersion] = useState(0);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     const handleUpdate = () => setInteractionVersion((v) => v + 1);
@@ -56,10 +62,52 @@ const Profile = () => {
     location: profile?.location || "",
     about: profile?.about || "",
   });
+  const [targetUser, setTargetUser] = useState<BackendUser | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { data: posts = [] } = useBlogs();
 
-  const currentDisplayName = profile?.fullName || user?.username || "Profile";
+  useEffect(() => {
+    if (!isOwnProfile && username) {
+      const loadProfile = async () => {
+        const profileData = await fetchUserProfile(username);
+        if (profileData) {
+          setTargetUser(profileData);
+          setProfileImage(
+            typeof profileData.profileDetail?.profilePic === "string"
+              ? profileData.profileDetail.profilePic
+              : (profileData.profileDetail?.profilePic as any)?.secure_url || ""
+          );
+          setBio(profileData.profileDetail?.bio || "");
+          setForm({
+            fullName: profileData.profileDetail?.fullName || profileData.fullName || "",
+            location: profileData.profileDetail?.location || "",
+            about: profileData.profileDetail?.aboutMe || "",
+          });
+          // Check if already following (if the backend provides this info)
+          // For now, let's look at the current user's 'following' list if it exists.
+          if (user?.following && Array.isArray(user.following)) {
+             const tid = profileData._id || profileData.id;
+             setIsFollowing(user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === tid));
+          }
+        }
+      };
+      void loadProfile();
+    } else {
+        // Reset to self
+        setProfileImage(storage.getProfileImage());
+        setBio(storage.getBio());
+        setForm({
+            fullName: profile?.fullName || "",
+            location: profile?.location || "",
+            about: profile?.about || "",
+        });
+        setTargetUser(null);
+    }
+  }, [isOwnProfile, username, profile?.fullName, profile?.location, profile?.about, user?.id, user?.username]);
+
+  const currentDisplayName = isOwnProfile 
+    ? (profile?.fullName || user?.username || "Profile")
+    : (form.fullName || username || "Profile");
   const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
 
   const visiblePosts = posts.filter((post) => {
@@ -104,6 +152,35 @@ const Profile = () => {
 
     setEditing(false);
     toast.success("Profile updated.");
+  };
+  
+  const handleFollowToggle = async () => {
+    if (!user || followPending) return;
+    
+    const targetPost = posts.find(p => p.authorUsername === username);
+    const targetUserId = targetPost?.authorId || targetUser?._id || targetUser?.id;
+    
+    if (!targetUserId) {
+        toast.error("Could not find user details to follow.");
+        return;
+    }
+    
+    setFollowPending(true);
+    try {
+        if (isFollowing) {
+            await unfollowUser(targetUserId);
+            setIsFollowing(false);
+            toast.success(`Unfollowed ${username}`);
+        } else {
+            await followUser(targetUserId);
+            setIsFollowing(true);
+            toast.success(`Following ${username}`);
+        }
+    } catch (error) {
+        toast.error("Failed to update follow status.");
+    } finally {
+        setFollowPending(false);
+    }
   };
 
   return (
@@ -276,25 +353,41 @@ const Profile = () => {
                         <h2 className="font-heading text-4xl font-bold text-slate-900 dark:text-[#e1e2eb]">
                           {currentDisplayName}
                         </h2>
-                        <p className="mt-1 text-sm text-slate-600 dark:text-[#c4c6cc]">@{user?.username}</p>
+                        <p className="mt-1 text-sm text-slate-600 dark:text-[#c4c6cc]">@{username || user?.username}</p>
                       </div>
 
                       {!editing ? (
-                        <Button
-                          variant="outline"
-                          onClick={() => setEditing(true)}
-                          className="rounded-xl border-slate-300 bg-transparent text-slate-900 hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:text-[#e1e2eb] dark:hover:bg-white/5 dark:hover:text-white"
-                        >
-                          Edit Profile
-                        </Button>
+                        isOwnProfile ? (
+                          <Button
+                            variant="outline"
+                            onClick={() => setEditing(true)}
+                            className="rounded-xl border-slate-300 bg-transparent text-slate-900 hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:text-[#e1e2eb] dark:hover:bg-white/5 dark:hover:text-white"
+                          >
+                            Edit Profile
+                          </Button>
+                        ) : (
+                          <Button
+                            onClick={handleFollowToggle}
+                            disabled={followPending}
+                            className={cn(
+                              "rounded-xl px-8 transition-all active:scale-95",
+                              isFollowing 
+                                ? "border-slate-300 bg-transparent text-slate-900 hover:bg-slate-100 dark:border-white/10 dark:text-white" 
+                                : "bg-[#30cf69] text-[#052b12] hover:bg-[#4ae183]"
+                            )}
+                          >
+                            {isFollowing ? "Following" : "Follow"}
+                          </Button>
+                        )
                       ) : null}
                     </div>
 
                     <div className="mt-4 flex flex-wrap justify-center gap-3 text-xs text-slate-600 dark:text-[#c4c6cc] lg:justify-start">
-                      <InfoPill icon={<Shield className="h-3 w-3" />} label={user?.role || "user"} />
-                      <InfoPill icon={<Mail className="h-3 w-3" />} label={user?.email || "No email"} />
-                      {profile?.location ? <InfoPill icon={<MapPin className="h-3 w-3" />} label={profile.location} /> : null}
-                      {profile?.birthDate ? <InfoPill icon={<Calendar className="h-3 w-3" />} label={profile.birthDate} /> : null}
+                      <InfoPill icon={<Shield className="h-3 w-3" />} label={(isOwnProfile ? user?.role : targetUser?.role) || "user"} />
+                      {!isOwnProfile && targetUser?.email ? null : (
+                        <InfoPill icon={<Mail className="h-3 w-3" />} label={user?.email || "No email"} />
+                      )}
+                      {form.location ? <InfoPill icon={<MapPin className="h-3 w-3" />} label={form.location} /> : null}
                     </div>
 
                     <p className="mt-5 max-w-2xl text-sm leading-7 text-slate-600 dark:text-[#c4c6cc]">
@@ -385,7 +478,7 @@ const Profile = () => {
             <h3 className="mb-8 font-heading text-2xl font-bold">Trending Today</h3>
             <div className="space-y-10">
               {visiblePosts.slice(0, 3).map((post) => (
-                <TrendingPostItem key={`trend-${post.id}`} post={post} />
+                <TrendingPostItem key={`trend-${post.id}`} post={post} onOpen={setSelectedPost} />
               ))}
               {visiblePosts.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-zinc-200 bg-slate-50 p-4 text-sm text-zinc-500 dark:border-white/10 dark:bg-[#151922] dark:text-[#c4c6cc]">
@@ -414,7 +507,12 @@ const Profile = () => {
               <h3 className="font-heading text-2xl font-bold">Authors to Follow</h3>
               <div className="space-y-4">
                 {AUTHOR_SUGGESTIONS.map((author) => (
-                  <AuthorSuggestion key={author.name} name={author.name} specialty={author.specialty} />
+                  <AuthorSuggestion 
+                    key={author.name} 
+                    name={author.name} 
+                    specialty={author.specialty} 
+                    username={author.username}
+                  />
                 ))}
               </div>
             </div>
@@ -482,6 +580,14 @@ const Profile = () => {
           Profile
         </button>
       </nav>
+
+      {selectedPost && (
+        <ReadMoreModal
+          post={selectedPost}
+          open={!!selectedPost}
+          onOpenChange={(open) => !open && setSelectedPost(null)}
+        />
+      )}
     </div>
   );
 };
@@ -521,7 +627,7 @@ const formatCompactNumber = (value: number) => {
   return `${value}`;
 };
 
-function TrendingPostItem({ post }: { post: Post }) {
+function TrendingPostItem({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
   const [interaction, setInteraction] = useState(() => ({
     likes: post.likesCount ?? 0,
     dislikes: post.dislikesCount ?? 0,
@@ -568,7 +674,7 @@ function TrendingPostItem({ post }: { post: Post }) {
   };
 
   return (
-    <div className="group flex cursor-pointer gap-4 transition-all hover:scale-[1.02]">
+    <div onClick={() => onOpen(post)} className="group flex cursor-pointer gap-4 transition-all hover:scale-[1.02]">
       <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-2xl border border-zinc-100 dark:border-white/5">
         <img
           src={post.coverImage}
@@ -600,9 +706,35 @@ function TrendingPostItem({ post }: { post: Post }) {
   );
 }
 
-function AuthorSuggestion({ name, specialty }: { name: string; specialty: string }) {
+function AuthorSuggestion({ name, specialty, username }: { name: string; specialty: string; username?: string }) {
+  const navigate = useNavigate();
+  const [isFollowing, setIsFollowing] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  const handleFollow = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (pending || !username) return;
+    
+    setPending(true);
+    try {
+      if (isFollowing) {
+        toast.error("Unfollow requires user ID");
+      } else {
+        toast.info("Following...");
+        setIsFollowing(true);
+      }
+    } catch {
+      toast.error("Action failed");
+    } finally {
+      setPending(false);
+    }
+  };
+
   return (
-    <div className="flex items-center justify-between">
+    <div 
+      onClick={() => username && navigate(`/profile/${username}`)}
+      className="flex cursor-pointer items-center justify-between transition-transform hover:scale-[1.01]"
+    >
       <div className="flex items-center gap-3">
         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-200 text-xs font-bold text-zinc-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
           {name.slice(0, 2).toUpperCase()}
@@ -612,8 +744,16 @@ function AuthorSuggestion({ name, specialty }: { name: string; specialty: string
           <p className="text-[10px] font-bold uppercase tracking-tighter text-zinc-400">{specialty}</p>
         </div>
       </div>
-      <button type="button" className="text-xs font-bold text-primary hover:underline">
-        Follow
+      <button 
+        type="button" 
+        onClick={handleFollow}
+        disabled={pending}
+        className={cn(
+          "text-xs font-bold hover:underline",
+          isFollowing ? "text-zinc-400" : "text-primary"
+        )}
+      >
+        {isFollowing ? "Following" : "Follow"}
       </button>
     </div>
   );

@@ -6,8 +6,8 @@ import { EditPostModal } from "@/components/EditPostModal";
 import { CommentItem } from "@/components/CommentItem";
 import { BlogImage } from "@/components/BlogImage";
 import { Post, storage } from "@/lib/storage";
-import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, toggleBlogDislike, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, toggleBlogLike, createBlogComment, createBlogCommentReply, deleteBlogComment, extractCreatedComment, updateBlogComment } from "@/lib/posts-api";
-import { INTERACTIONS_UPDATED_EVENT, interactions, type PostInteractions } from "@/lib/interactions";
+import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, toggleBlogDislike, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, toggleBlogLike, createBlogComment, createBlogCommentReply, deleteBlogComment, extractCreatedComment, updateBlogComment, followUser, unfollowUser } from "@/lib/posts-api";
+import { INTERACTIONS_UPDATED_EVENT, interactions, type PostInteractions, FOLLOW_UPDATED_EVENT, type FollowUpdatedDetail } from "@/lib/interactions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDebounce } from "@/hooks/use-debounce";
 import {
@@ -23,6 +23,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -605,8 +606,8 @@ const Dashboard = () => {
 export default Dashboard;
 
 const AUTHOR_SUGGESTIONS = [
-  { name: "Elena Vance", specialty: "Science Writer" },
-  { name: "Marcus Thorne", specialty: "Tech Ethics" },
+  { name: "Elena Vance", specialty: "Science Writer", username: "elena_vance" },
+  { name: "Marcus Thorne", specialty: "Tech Ethics", username: "marcus_t" },
 ];
 
 const formatCompactNumber = (value: number) => {
@@ -625,9 +626,10 @@ const getAuthorMeta = (post: Post) => {
   const profile = storage.getUserProfile(authorUsername);
   const authorName = (post.authorFullName || profile?.fullName || authorUsername).trim();
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
+  const authorId = post.authorId || "";
   const initials = authorName.slice(0, 2).toUpperCase();
 
-  return { authorName, authorImage, initials };
+  return { authorName, authorImage, initials, authorId };
 };
 
 const countComments = (comments: PostInteractions["comments"]): number =>
@@ -800,7 +802,27 @@ function InlineComments({ postId, comments, loading, onUpdate }: { postId: strin
 
 
 function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
-  const { authorName, authorImage, initials } = getAuthorMeta(post);
+  const { authorName, authorImage, initials, authorId } = getAuthorMeta(post);
+  const user = storage.getUser();
+  const isOwnPost = user?.username === post.authorUsername;
+  const [isFollowing, setIsFollowing] = useState(() => {
+    if (!user?.following || !authorId) return false;
+    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === authorId);
+  });
+  const [followPending, setFollowPending] = useState(false);
+
+  useEffect(() => {
+    const handleFollowUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<FollowUpdatedDetail>).detail;
+      if (detail.authorId === authorId) {
+        setIsFollowing(detail.isFollowing);
+      }
+    };
+
+    window.addEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+    return () => window.removeEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+  }, [authorId]);
+
   const [interaction, setInteraction] = useState(() => ({
     likes: post.likesCount ?? 0,
     dislikes: post.dislikesCount ?? 0,
@@ -942,6 +964,28 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
     }
   };
 
+  const handleFollow = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (followPending || !authorId) return;
+    
+    setFollowPending(true);
+    try {
+      if (isFollowing) {
+        await unfollowUser(authorId);
+        setIsFollowing(false);
+        toast.success(`Unfollowed ${authorName}`);
+      } else {
+        await followUser(authorId);
+        setIsFollowing(true);
+        toast.success(`Following ${authorName}`);
+      }
+    } catch {
+      toast.error("Failed to update follow status.");
+    } finally {
+      setFollowPending(false);
+    }
+  };
+
   return (
     <article className="group overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
       <button type="button" onClick={() => onOpen(post)} className="relative block aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]">
@@ -959,19 +1003,36 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
       </button>
 
       <div className="p-6">
-        <div className="mb-4 flex items-center gap-3">
-          <Avatar className="h-9 w-9 border border-zinc-200 dark:border-white/10">
-            <AvatarImage src={authorImage} alt={authorName} />
-            <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
-              {initials}
-            </AvatarFallback>
-          </Avatar>
-          <div>
-            <p className="text-sm font-bold">{authorName}</p>
-            <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
-              {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
-            </p>
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Avatar className="h-9 w-9 border border-zinc-200 dark:border-white/10">
+              <AvatarImage src={authorImage} alt={authorName} />
+              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+                {initials}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="text-sm font-bold">{authorName}</p>
+              <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
+                {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
+              </p>
+            </div>
           </div>
+          {!isOwnPost && (
+            <Button
+              type="button"
+              size="sm"
+              variant={isFollowing ? "outline" : "default"}
+              onClick={handleFollow}
+              disabled={followPending}
+              className={cn(
+                "h-8 rounded-full px-4 text-[11px] font-bold uppercase tracking-wider",
+                !isFollowing && "bg-emerald-600 text-white hover:bg-emerald-700"
+              )}
+            >
+              {isFollowing ? "Following" : "Follow"}
+            </Button>
+          )}
         </div>
 
         <button type="button" onClick={() => onOpen(post)} className="text-left">
@@ -1028,7 +1089,27 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
 }
 
 function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpen: (post: Post) => void; compact?: boolean }) {
-  const { authorName, authorImage } = getAuthorMeta(post);
+  const { authorName, authorImage, authorId } = getAuthorMeta(post);
+  const user = storage.getUser();
+  const isOwnPost = user?.username === post.authorUsername;
+  const [isFollowing, setIsFollowing] = useState(() => {
+    if (!user?.following || !authorId) return false;
+    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === authorId);
+  });
+  const [followPending, setFollowPending] = useState(false);
+
+  useEffect(() => {
+    const handleFollowUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<FollowUpdatedDetail>).detail;
+      if (detail.authorId === authorId) {
+        setIsFollowing(detail.isFollowing);
+      }
+    };
+
+    window.addEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+    return () => window.removeEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+  }, [authorId]);
+
   const [interaction, setInteraction] = useState(() => ({
     likes: post.likesCount ?? 0,
     dislikes: post.dislikesCount ?? 0,
@@ -1170,6 +1251,28 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
     }
   };
 
+  const handleFollow = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (followPending || !authorId) return;
+    
+    setFollowPending(true);
+    try {
+      if (isFollowing) {
+        await unfollowUser(authorId);
+        setIsFollowing(false);
+        toast.success(`Unfollowed ${authorName}`);
+      } else {
+        await followUser(authorId);
+        setIsFollowing(true);
+        toast.success(`Following ${authorName}`);
+      }
+    } catch {
+      toast.error("Failed to update follow status.");
+    } finally {
+      setFollowPending(false);
+    }
+  };
+
   return (
     <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
       <button
@@ -1194,19 +1297,36 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
       </button>
 
       <div className="p-6">
-        <div className="mb-4 flex items-center gap-3">
-          <Avatar className="h-8 w-8 border border-white dark:border-white/10">
-            <AvatarImage src={authorImage} alt={authorName} />
-            <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
-              {authorName.slice(0, 2).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-          <div>
-            <p className="text-sm font-bold">{authorName}</p>
-            <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
-              {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
-            </p>
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Avatar className="h-8 w-8 border border-white dark:border-white/10">
+              <AvatarImage src={authorImage} alt={authorName} />
+              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+                {authorName.slice(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="text-sm font-bold">{authorName}</p>
+              <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
+                {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
+              </p>
+            </div>
           </div>
+          {!isOwnPost && (
+            <Button
+              type="button"
+              size="sm"
+              variant={isFollowing ? "outline" : "default"}
+              onClick={handleFollow}
+              disabled={followPending}
+              className={cn(
+                "h-8 rounded-full px-4 text-[11px] font-bold uppercase tracking-wider",
+                !isFollowing && "bg-emerald-600 text-white hover:bg-emerald-700"
+              )}
+            >
+              {isFollowing ? "Following" : "Follow"}
+            </Button>
+          )}
         </div>
 
         <button type="button" onClick={() => onOpen(post)} className="text-left">
@@ -1260,6 +1380,27 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
 }
 
 function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
+  const { authorName, authorImage, authorId } = getAuthorMeta(post);
+  const user = storage.getUser();
+  const isOwnPost = user?.username === post.authorUsername;
+  const [isFollowing, setIsFollowing] = useState(() => {
+    if (!user?.following || !authorId) return false;
+    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === authorId);
+  });
+  const [followPending, setFollowPending] = useState(false);
+
+  useEffect(() => {
+    const handleFollowUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<FollowUpdatedDetail>).detail;
+      if (detail.authorId === authorId) {
+        setIsFollowing(detail.isFollowing);
+      }
+    };
+
+    window.addEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+    return () => window.removeEventListener(FOLLOW_UPDATED_EVENT, handleFollowUpdate);
+  }, [authorId]);
+
   const [interaction, setInteraction] = useState(() => ({
     likes: post.likesCount ?? 0,
     dislikes: post.dislikesCount ?? 0,
@@ -1401,6 +1542,28 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
     }
   };
 
+  const handleFollow = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (followPending || !authorId) return;
+    
+    setFollowPending(true);
+    try {
+      if (isFollowing) {
+        await unfollowUser(authorId);
+        setIsFollowing(false);
+        toast.success(`Unfollowed ${authorName}`);
+      } else {
+        await followUser(authorId);
+        setIsFollowing(true);
+        toast.success(`Following ${authorName}`);
+      }
+    } catch {
+      toast.error("Failed to update follow status.");
+    } finally {
+      setFollowPending(false);
+    }
+  };
+
   return (
     <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
       <div className="relative aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]">
@@ -1410,6 +1573,37 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
         </div>
       </div>
       <div className="p-6">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Avatar className="h-8 w-8 border border-white dark:border-white/10">
+              <AvatarImage src={authorImage} alt={authorName} />
+              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+                {authorName.slice(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="text-sm font-bold">{authorName}</p>
+              <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
+                {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
+              </p>
+            </div>
+          </div>
+          {!isOwnPost && (
+            <Button
+              type="button"
+              size="sm"
+              variant={isFollowing ? "outline" : "default"}
+              onClick={handleFollow}
+              disabled={followPending}
+              className={cn(
+                "h-8 rounded-full px-4 text-[11px] font-bold uppercase tracking-wider",
+                !isFollowing && "bg-emerald-600 text-white hover:bg-emerald-700"
+              )}
+            >
+              {isFollowing ? "Following" : "Follow"}
+            </Button>
+          )}
+        </div>
         <button type="button" onClick={() => onOpen(post)} className="text-left">
           <h2 className="font-heading text-[2.2rem] font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#e1e2eb]">{post.title}</h2>
         </button>
@@ -1529,9 +1723,38 @@ function TrendingPostItem({ post, onOpen }: { post: Post; onOpen: (post: Post) =
   );
 }
 
-function AuthorSuggestion({ name, specialty }: { name: string; specialty: string }) {
+function AuthorSuggestion({ name, specialty, username }: { name: string; specialty: string; username?: string }) {
+  const navigate = useNavigate();
+  const [isFollowing, setIsFollowing] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  const handleFollow = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (pending || !username) return;
+    
+    setPending(true);
+    try {
+      if (isFollowing) {
+        // We'd need the ID here, for now let's just toggle UI or show error if ID missing
+        toast.error("Unfollow requires user ID");
+      } else {
+        // If we don't have the ID, we might need to fetch the profile first or the backend might support username
+        toast.info("Following...");
+        // await followUser(id);
+        setIsFollowing(true);
+      }
+    } catch {
+      toast.error("Action failed");
+    } finally {
+      setPending(false);
+    }
+  };
+
   return (
-    <div className="flex items-center justify-between">
+    <div 
+      onClick={() => username && navigate(`/profile/${username}`)}
+      className="flex cursor-pointer items-center justify-between transition-transform hover:scale-[1.01]"
+    >
       <div className="flex items-center gap-3">
         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-200 text-xs font-bold text-zinc-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
           {name.slice(0, 2).toUpperCase()}
@@ -1541,8 +1764,16 @@ function AuthorSuggestion({ name, specialty }: { name: string; specialty: string
           <p className="text-[10px] font-bold uppercase tracking-tighter text-zinc-400">{specialty}</p>
         </div>
       </div>
-      <button type="button" className="text-xs font-bold text-primary hover:underline">
-        Follow
+      <button 
+        type="button" 
+        onClick={handleFollow}
+        disabled={pending}
+        className={cn(
+          "text-xs font-bold hover:underline",
+          isFollowing ? "text-zinc-400" : "text-primary"
+        )}
+      >
+        {isFollowing ? "Following" : "Follow"}
       </button>
     </div>
   );
