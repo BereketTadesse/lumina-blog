@@ -7,10 +7,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { CreatePostModal } from "@/components/CreatePostModal";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { cn } from "@/lib/utils";
+import { cn, transitions } from "@/lib/utils";
 import { storage, type Post, type BackendUser } from "@/lib/storage";
-import { useBlogs, toggleBlogLike, followUser, unfollowUser, fetchUserProfile } from "@/lib/posts-api";
+import { useBlogs, toggleBlogLike, followUser, unfollowUser, fetchUserProfile, fetchDetailedFollowers, fetchDetailedFollowing } from "@/lib/posts-api";
 import { interactions, INTERACTIONS_UPDATED_EVENT } from "@/lib/interactions";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Bell,
   Calendar,
@@ -48,6 +54,11 @@ const Profile = () => {
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [, setInteractionVersion] = useState(0);
   const [editing, setEditing] = useState(false);
+  const [followers, setFollowers] = useState<any[]>([]);
+  const [following, setFollowing] = useState<any[]>([]);
+  const [showFollowersList, setShowFollowersList] = useState(false);
+  const [showFollowingList, setShowFollowingList] = useState(false);
+  const [loadingFollows, setLoadingFollows] = useState(false);
 
   useEffect(() => {
     const handleUpdate = () => setInteractionVersion((v) => v + 1);
@@ -102,6 +113,24 @@ const Profile = () => {
             about: profile?.about || "",
         });
         setTargetUser(null);
+
+        // Load followers and following for own profile
+        const loadFollowData = async () => {
+          setLoadingFollows(true);
+          try {
+            const [followersList, followingList] = await Promise.all([
+              fetchDetailedFollowers(),
+              fetchDetailedFollowing()
+            ]);
+            setFollowers(followersList);
+            setFollowing(followingList);
+          } catch (err) {
+            console.error("Failed to load follow data:", err);
+          } finally {
+            setLoadingFollows(false);
+          }
+        };
+        void loadFollowData();
     }
   }, [isOwnProfile, username, profile?.fullName, profile?.location, profile?.about, user?.id, user?.username]);
 
@@ -399,11 +428,22 @@ const Profile = () => {
 
               <section className="rounded-[28px] bg-white p-6 shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.18)]">
                 {!editing ? (
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <ProfileStatCard label="Stories Published" value={`${posts.filter((post) => post.authorUsername === user?.username).length}`} />
-                    <ProfileStatCard label="Audience Reach" value={`${Math.max(posts.length * 120, 1240).toLocaleString()}`} />
-                    <ProfileStatCard label="Bio Length" value={`${bio.length}/160`} />
-                    <ProfileStatCard label="Workspace Status" value="Active" />
+                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+                    <ProfileStatCard 
+                      label="Stories" 
+                      value={`${posts.filter((post) => post.authorUsername === user?.username).length}`} 
+                    />
+                    <ProfileStatCard 
+                      label="Followers" 
+                      value={`${followers.length}`} 
+                      onClick={() => setShowFollowersList(true)}
+                    />
+                    <ProfileStatCard 
+                      label="Following" 
+                      value={`${following.length}`} 
+                      onClick={() => setShowFollowingList(true)}
+                    />
+                    <ProfileStatCard label="Status" value="Active" />
                   </div>
                 ) : (
                   <div className="space-y-5">
@@ -588,6 +628,20 @@ const Profile = () => {
           onOpenChange={(open) => !open && setSelectedPost(null)}
         />
       )}
+
+      <FollowListDialog 
+        open={showFollowersList} 
+        onClose={() => setShowFollowersList(false)} 
+        title="Followers" 
+        users={followers} 
+      />
+
+      <FollowListDialog 
+        open={showFollowingList} 
+        onClose={() => setShowFollowingList(false)} 
+        title="Following" 
+        users={following} 
+      />
     </div>
   );
 };
@@ -610,12 +664,82 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function ProfileStatCard({ label, value }: { label: string; value: string }) {
+function ProfileStatCard({ label, value, onClick }: { label: string; value: string; onClick?: () => void }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-white/10 dark:bg-[#10131a]">
+    <div 
+      onClick={onClick}
+      className={cn(
+        "rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-white/10 dark:bg-[#10131a]",
+        onClick && "cursor-pointer transition-colors hover:bg-slate-100 dark:hover:bg-white/5"
+      )}
+    >
       <p className="text-[11px] uppercase tracking-[0.24em] text-slate-500 dark:text-[#8e9196]">{label}</p>
       <p className="mt-3 font-heading text-3xl font-bold text-slate-900 dark:text-[#e1e2eb]">{value}</p>
     </div>
+  );
+}
+
+function FollowListDialog({ 
+  open, 
+  onClose, 
+  title, 
+  users 
+}: { 
+  open: boolean; 
+  onClose: () => void; 
+  title: string; 
+  users: any[] 
+}) {
+  const navigate = useNavigate();
+  
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="max-w-md gap-0 p-0 overflow-hidden dark:bg-[#1d2026] dark:border-white/10">
+        <DialogHeader className="p-6 border-b border-slate-100 dark:border-white/5">
+          <DialogTitle className="text-xl font-heading font-bold">{title}</DialogTitle>
+        </DialogHeader>
+        <div className="max-h-[400px] overflow-y-auto p-2">
+          {users.length === 0 ? (
+            <div className="py-12 text-center text-zinc-500">
+              <User className="h-12 w-12 mx-auto mb-3 opacity-20" />
+              <p>No users found</p>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {users.map((u) => {
+                const displayName = u.username || u.name || "User";
+                const profilePic = u.profileDetail?.profilePic || u.profileImage || "";
+                
+                return (
+                  <div 
+                    key={u._id || u.id}
+                    onClick={() => {
+                      onClose();
+                      navigate(`/profile/${u.username}`);
+                    }}
+                    className="flex items-center justify-between p-3 rounded-xl transition-colors hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Avatar className="h-10 w-10">
+                        <AvatarImage src={profilePic} />
+                        <AvatarFallback className="bg-slate-200 dark:bg-[#272a31] text-xs font-bold text-slate-600 dark:text-[#e1e2eb]">
+                          {displayName.slice(0, 2).toUpperCase()}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div>
+                        <p className="text-sm font-bold">{displayName}</p>
+                        <p className="text-xs text-zinc-500 dark:text-[#8e9196]">@{u.username}</p>
+                      </div>
+                    </div>
+                    <Button variant="ghost" size="sm" className="text-xs h-8">View</Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

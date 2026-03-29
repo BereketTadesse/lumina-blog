@@ -1084,6 +1084,28 @@ export const fetchFollowingList = async (): Promise<string[]> => {
   }
 };
 
+export const fetchDetailedFollowing = async (): Promise<any[]> => {
+  try {
+    const response = await fetch(`${USERS_API_URL}/following`, { credentials: "include" });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return data.following || [];
+  } catch {
+    return [];
+  }
+};
+
+export const fetchDetailedFollowers = async (): Promise<any[]> => {
+  try {
+    const response = await fetch(`${USERS_API_URL}/followers`, { credentials: "include" });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return data.followers || [];
+  } catch {
+    return [];
+  }
+};
+
 export const fetchUserProfile = async (username: string): Promise<BackendUser | null> => {
   try {
     const response = await fetch(`${USERS_API_URL}/profile/${username}`, { credentials: "include" });
