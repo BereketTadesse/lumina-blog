@@ -15,6 +15,7 @@ import {
 import { toast } from "sonner";
 import { cn, createPostShareUrl } from "@/lib/utils";
 import { fetchCommentsByPost, toggleBlogLike, incrementBlogShare } from "@/lib/posts-api";
+import { useNavigate } from "react-router-dom";
 
 interface Props {
   post: Post;
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export const FeedItem = ({ post, onReadMore }: Props) => {
+  const navigate = useNavigate();
   const [data, setData] = useState<PostInteractions>(() => interactions.get(post.id));
   const [bookmarked, setBookmarked] = useState(false);
   const [reactionPending, setReactionPending] = useState(false);
@@ -60,6 +62,21 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
   const initials = post.authorUsername.slice(0, 2).toUpperCase();
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
   const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
+  const handleAuthorProfile = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!post.authorId?.trim()) return;
+    navigate(`/user-detail/${post.authorId}`, {
+      state: {
+        author: {
+          id: post.authorId,
+          username: post.authorUsername,
+          fullName: authorName,
+          profileImage: authorImage,
+          postsCount: undefined,
+        },
+      },
+    });
+  };
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -130,7 +147,11 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
           {post.excerpt}
         </p>
 
-        <div className="mb-6 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={handleAuthorProfile}
+          className="mb-6 flex items-center gap-3 text-left transition-opacity hover:opacity-85"
+        >
           <Avatar className="h-10 w-10 border-2 border-white/30">
             <AvatarImage src={authorImage} alt={authorName} />
             <AvatarFallback className="bg-white/20 text-xs font-semibold text-white">
@@ -141,7 +162,7 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
             <p className="text-sm font-medium text-white">{authorName}</p>
             <p className="text-xs text-white/60">{date}</p>
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center gap-2">
           <Button

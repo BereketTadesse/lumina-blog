@@ -8,6 +8,7 @@ import { BlogImage } from "@/components/BlogImage";
 import { storage, Post } from "@/lib/storage";
 import { useBlogs } from "@/lib/posts-api";
 import { Search, Compass, Calendar } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 const Explore = () => {
   const [query, setQuery] = useState("");
@@ -85,6 +86,7 @@ const Explore = () => {
 };
 
 function ExploreCard({ post, onClick }: { post: Post; onClick: () => void }) {
+  const navigate = useNavigate();
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -94,6 +96,20 @@ function ExploreCard({ post, onClick }: { post: Post; onClick: () => void }) {
   const initials = post.authorUsername.slice(0, 2).toUpperCase();
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
   const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
+  const handleAuthorProfile = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!post.authorId?.trim()) return;
+    navigate(`/user-detail/${post.authorId}`, {
+      state: {
+        author: {
+          id: post.authorId,
+          username: post.authorUsername,
+          fullName: authorName,
+          profileImage: authorImage,
+        },
+      },
+    });
+  };
 
   return (
     <article
@@ -121,7 +137,11 @@ function ExploreCard({ post, onClick }: { post: Post; onClick: () => void }) {
           {post.title}
         </h3>
         <p className="text-sm text-muted-foreground line-clamp-2">{post.excerpt}</p>
-        <div className="flex items-center gap-2 pt-1">
+        <button
+          type="button"
+          onClick={handleAuthorProfile}
+          className="flex w-full items-center gap-2 pt-1 text-left"
+        >
           <Avatar className="h-6 w-6">
             <AvatarImage src={authorImage} alt={authorName} />
             <AvatarFallback className="bg-accent text-accent-foreground text-[9px] font-semibold">
@@ -133,7 +153,7 @@ function ExploreCard({ post, onClick }: { post: Post; onClick: () => void }) {
             <Calendar className="h-3 w-3" />
             {date}
           </span>
-        </div>
+        </button>
       </div>
     </article>
   );

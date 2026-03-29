@@ -213,7 +213,19 @@ export const DashboardFeedCard = ({
             <div className="mb-4 flex items-center gap-3">
               <button 
                 type="button"
-                onClick={() => navigate(`/profile/${post.authorUsername}`)}
+                onClick={() => {
+                  if (!post.authorId?.trim()) return;
+                  navigate(`/user-detail/${post.authorId}`, {
+                    state: {
+                      author: {
+                        id: post.authorId,
+                        username: post.authorUsername,
+                        fullName: authorName,
+                        profileImage: authorImage,
+                      },
+                    },
+                  });
+                }}
                 className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
               >
                 <Avatar className="h-8 w-8 border border-slate-200 dark:border-white/10">
@@ -275,7 +287,19 @@ export const DashboardFeedCard = ({
         <div className="flex items-center gap-3">
           <button 
             type="button"
-            onClick={() => navigate(`/profile/${post.authorUsername}`)}
+            onClick={() => {
+              if (!post.authorId?.trim()) return;
+              navigate(`/user-detail/${post.authorId}`, {
+                state: {
+                  author: {
+                    id: post.authorId,
+                    username: post.authorUsername,
+                    fullName: authorName,
+                    profileImage: authorImage,
+                  },
+                },
+              });
+            }}
             className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
           >
             <Avatar className="h-10 w-10 border border-slate-200 dark:border-white/10">

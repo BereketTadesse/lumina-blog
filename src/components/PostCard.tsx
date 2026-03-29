@@ -361,7 +361,19 @@ export const PostCard = ({
       <div className="flex items-center gap-3 px-6 pb-4 pt-6">
         <button 
           type="button"
-          onClick={() => navigate(`/profile/${post.authorUsername}`)}
+          onClick={() => {
+            if (!post.authorId?.trim()) return;
+            navigate(`/user-detail/${post.authorId}`, {
+              state: {
+                author: {
+                  id: post.authorId,
+                  username: post.authorUsername,
+                  fullName: authorName,
+                  profileImage: authorImage,
+                },
+              },
+            });
+          }}
           className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
         >
           <Avatar className="h-9 w-9">

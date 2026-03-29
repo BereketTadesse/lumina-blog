@@ -34,9 +34,29 @@ export interface BackendUser {
   _id?: string;
   id?: string;
   username?: string;
+  fullName?: string;
   email?: string;
   role?: string;
+  profilePicture?: string;
+  followersCount?: number;
+  followingCount?: number;
+  createdAt?: string;
+  updatedAt?: string;
   profileDetail?: BackendProfileDetail | null;
+  followers?: unknown[];
+  following?: unknown[];
+}
+
+export interface BackendUserProfileStats {
+  followersCount?: number;
+  followingCount?: number;
+  postsCount?: number;
+}
+
+export interface BackendUserProfileResponse {
+  user: BackendUser;
+  stats?: BackendUserProfileStats;
+  isFollowing?: boolean;
 }
 
 export interface Post {
@@ -79,6 +99,9 @@ const CLOUDINARY_BASE = "https://res.cloudinary.com/dqehxoxxh/image/upload/";
 
 const normalizeUrl = (url: string) => {
   const trimmed = url.trim();
+  if (!trimmed || trimmed.toLowerCase() === "default-avatar.png" || trimmed.toLowerCase().endsWith("/default-avatar.png")) {
+    return "";
+  }
   if (trimmed.startsWith("//")) return `https:${trimmed}`;
   if (isAbsoluteUrl(trimmed)) return trimmed;
   // If it's a relative path starting with / or just an ID, prefix it.

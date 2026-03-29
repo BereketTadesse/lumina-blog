@@ -802,6 +802,7 @@ function InlineComments({ postId, comments, loading, onUpdate }: { postId: strin
 
 
 function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
+  const navigate = useNavigate();
   const { authorName, authorImage, initials, authorId } = getAuthorMeta(post);
   const user = storage.getUser();
   const isOwnPost = user?.username === post.authorUsername;
@@ -1004,7 +1005,23 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
 
       <div className="p-6">
         <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (!post.authorId?.trim()) return;
+              navigate(`/user-detail/${post.authorId}`, {
+                state: {
+                  author: {
+                    id: post.authorId,
+                    username: post.authorUsername,
+                    fullName: authorName,
+                    profileImage: authorImage,
+                  },
+                },
+              });
+            }}
+            className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
+          >
             <Avatar className="h-9 w-9 border border-zinc-200 dark:border-white/10">
               <AvatarImage src={authorImage} alt={authorName} />
               <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
@@ -1017,7 +1034,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
                 {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
               </p>
             </div>
-          </div>
+          </button>
           {!isOwnPost && (
             <Button
               type="button"
@@ -1089,6 +1106,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
 }
 
 function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpen: (post: Post) => void; compact?: boolean }) {
+  const navigate = useNavigate();
   const { authorName, authorImage, authorId } = getAuthorMeta(post);
   const user = storage.getUser();
   const isOwnPost = user?.username === post.authorUsername;
@@ -1298,7 +1316,23 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
 
       <div className="p-6">
         <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (!post.authorId?.trim()) return;
+              navigate(`/user-detail/${post.authorId}`, {
+                state: {
+                  author: {
+                    id: post.authorId,
+                    username: post.authorUsername,
+                    fullName: authorName,
+                    profileImage: authorImage,
+                  },
+                },
+              });
+            }}
+            className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
+          >
             <Avatar className="h-8 w-8 border border-white dark:border-white/10">
               <AvatarImage src={authorImage} alt={authorName} />
               <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
@@ -1311,7 +1345,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
                 {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
               </p>
             </div>
-          </div>
+          </button>
           {!isOwnPost && (
             <Button
               type="button"
@@ -1380,6 +1414,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
 }
 
 function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
+  const navigate = useNavigate();
   const { authorName, authorImage, authorId } = getAuthorMeta(post);
   const user = storage.getUser();
   const isOwnPost = user?.username === post.authorUsername;
@@ -1574,7 +1609,23 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
       </div>
       <div className="p-6">
         <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (!post.authorId?.trim()) return;
+              navigate(`/user-detail/${post.authorId}`, {
+                state: {
+                  author: {
+                    id: post.authorId,
+                    username: post.authorUsername,
+                    fullName: authorName,
+                    profileImage: authorImage,
+                  },
+                },
+              });
+            }}
+            className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
+          >
             <Avatar className="h-8 w-8 border border-white dark:border-white/10">
               <AvatarImage src={authorImage} alt={authorName} />
               <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
@@ -1587,7 +1638,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
                 {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
               </p>
             </div>
-          </div>
+          </button>
           {!isOwnPost && (
             <Button
               type="button"

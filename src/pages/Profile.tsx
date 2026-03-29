@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, type ChangeEvent, type ReactNode } from "react";
+import { useRef, useState, useEffect, useMemo, type ChangeEvent, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { CreatePostModal } from "@/components/CreatePostModal";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { cn, transitions } from "@/lib/utils";
-import { storage, type Post, type BackendUser } from "@/lib/storage";
+import { storage, type Post, type BackendUser, type BackendUserProfileStats } from "@/lib/storage";
 import { useBlogs, toggleBlogLike, followUser, unfollowUser, fetchUserProfile, fetchDetailedFollowers, fetchDetailedFollowing } from "@/lib/posts-api";
 import { interactions, INTERACTIONS_UPDATED_EVENT } from "@/lib/interactions";
 import {
@@ -42,12 +42,27 @@ const AUTHOR_SUGGESTIONS = [
   { name: "Marcus Thorne", specialty: "Tech Ethics", username: "marcus_t" },
 ];
 
+const asFollowArray = (value: unknown): any[] => (Array.isArray(value) ? value : []);
+
+const matchesAuthorUsername = (authorUsername: string | undefined, targetUsername: string | undefined) =>
+  Boolean(
+    authorUsername?.trim() &&
+    targetUsername?.trim() &&
+    authorUsername.trim().toLowerCase() === targetUsername.trim().toLowerCase()
+  );
+
+const getFollowUserId = (value: any) => (typeof value === "string" ? value : value?._id || value?.id || value?.username || "");
+const getProfileImageValue = (value?: string | { secure_url?: string; url?: string } | null) =>
+  typeof value === "string" ? value : value?.secure_url || value?.url || "";
+const isFiniteCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isDefaultAvatar = (value: string) => value.trim().toLowerCase() === "default-avatar.png";
+
 const Profile = () => {
   const navigate = useNavigate();
-  const { username } = useParams();
+  const { username: profileParam } = useParams();
   const user = storage.getUser();
   const profile = storage.getProfile();
-  const isOwnProfile = !username || username === user?.username;
+  const isOwnProfile = !profileParam;
   const [isFollowing, setIsFollowing] = useState(false);
   const [followPending, setFollowPending] = useState(false);
   const [search, setSearch] = useState("");
@@ -56,6 +71,7 @@ const Profile = () => {
   const [editing, setEditing] = useState(false);
   const [followers, setFollowers] = useState<any[]>([]);
   const [following, setFollowing] = useState<any[]>([]);
+  const [profileStats, setProfileStats] = useState<BackendUserProfileStats>({});
   const [showFollowersList, setShowFollowersList] = useState(false);
   const [showFollowingList, setShowFollowingList] = useState(false);
   const [loadingFollows, setLoadingFollows] = useState(false);
@@ -66,40 +82,122 @@ const Profile = () => {
     return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, handleUpdate);
   }, []);
 
-  const [profileImage, setProfileImage] = useState(storage.getProfileImage());
-  const [bio, setBio] = useState(storage.getBio());
+  const [profileImage, setProfileImage] = useState(() => (isOwnProfile ? storage.getProfileImage() : ""));
+  const [bio, setBio] = useState(() => (isOwnProfile ? storage.getBio() : ""));
   const [form, setForm] = useState({
-    fullName: profile?.fullName || "",
-    location: profile?.location || "",
-    about: profile?.about || "",
+    fullName: isOwnProfile ? profile?.fullName || "" : "",
+    location: isOwnProfile ? profile?.location || "" : "",
+    about: isOwnProfile ? profile?.about || "" : "",
   });
   const [targetUser, setTargetUser] = useState<BackendUser | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { data: posts = [] } = useBlogs();
+  const viewedPost = useMemo(
+    () =>
+      !isOwnProfile
+        ? posts.find((post) => post.authorId === profileParam || matchesAuthorUsername(post.authorUsername, profileParam))
+        : undefined,
+    [isOwnProfile, posts, profileParam]
+  );
+  const profileUsername = isOwnProfile ? user?.username : targetUser?.username || viewedPost?.authorUsername || "";
+  const resolvedProfileId = isOwnProfile ? user?.id : profileParam || "";
 
   useEffect(() => {
-    if (!isOwnProfile && username) {
+    if (!isOwnProfile && profileParam) {
       const loadProfile = async () => {
-        const profileData = await fetchUserProfile(username);
-        if (profileData) {
+        const matchedPost = posts.find((post) => post.authorId === profileParam || matchesAuthorUsername(post.authorUsername, profileParam));
+        const cachedUsername = matchedPost?.authorUsername || targetUser?.username || "";
+        const cachedProfile = cachedUsername ? storage.getUserProfile(cachedUsername) : null;
+
+        setProfileImage(cachedProfile?.profileImage || matchedPost?.authorProfileImage || "");
+        setBio(cachedProfile?.bio || "");
+        setForm({
+          fullName: cachedProfile?.fullName || matchedPost?.authorFullName || "",
+          location: "",
+          about: cachedProfile?.about || "",
+        });
+
+        const profileResponse = await fetchUserProfile(profileParam);
+        if (profileResponse?.user) {
+          const profileData = profileResponse.user;
+          const nextFollowers = asFollowArray(profileData.followers);
+          const nextFollowing = asFollowArray(profileData.following);
+          const nextFollowersCount =
+            profileResponse.stats?.followersCount ??
+            profileData.followersCount ??
+            nextFollowers.length;
+          const nextFollowingCount =
+            profileResponse.stats?.followingCount ??
+            profileData.followingCount ??
+            nextFollowing.length;
+          const nextPostsCount =
+            profileResponse.stats?.postsCount ?? (matchedPost ? 1 : storyCount);
+          const backendFollowingState =
+            typeof profileResponse.isFollowing === "boolean"
+              ? profileResponse.isFollowing
+              : Boolean(
+                  user?.following?.some(
+                    (entry) => getFollowUserId(entry) === (profileData._id || profileData.id)
+                  )
+                );
+
           setTargetUser(profileData);
           setProfileImage(
-            typeof profileData.profileDetail?.profilePic === "string"
-              ? profileData.profileDetail.profilePic
-              : (profileData.profileDetail?.profilePic as any)?.secure_url || ""
+            (!isDefaultAvatar(getProfileImageValue(profileData.profileDetail?.profilePic))
+              ? getProfileImageValue(profileData.profileDetail?.profilePic)
+              : "") ||
+              profileData.profilePicture ||
+              cachedProfile?.profileImage ||
+              matchedPost?.authorProfileImage ||
+              ""
           );
-          setBio(profileData.profileDetail?.bio || "");
+          setBio(profileData.profileDetail?.bio || cachedProfile?.bio || "");
           setForm({
-            fullName: profileData.profileDetail?.fullName || profileData.fullName || "",
+            fullName:
+              profileData.profileDetail?.fullName ||
+              profileData.fullName ||
+              cachedProfile?.fullName ||
+              matchedPost?.authorFullName ||
+              profileData.username ||
+              "",
             location: profileData.profileDetail?.location || "",
-            about: profileData.profileDetail?.aboutMe || "",
+            about: profileData.profileDetail?.aboutMe || cachedProfile?.about || "",
           });
-          // Check if already following (if the backend provides this info)
-          // For now, let's look at the current user's 'following' list if it exists.
-          if (user?.following && Array.isArray(user.following)) {
-             const tid = profileData._id || profileData.id;
-             setIsFollowing(user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === tid));
+          setFollowers(nextFollowers);
+          setFollowing(nextFollowing);
+          setProfileStats({
+            followersCount: isFiniteCount(nextFollowersCount) ? nextFollowersCount : 0,
+            followingCount: isFiniteCount(nextFollowingCount) ? nextFollowingCount : 0,
+            postsCount: isFiniteCount(nextPostsCount) ? nextPostsCount : storyCount,
+          });
+          setIsFollowing(backendFollowingState);
+
+          const persistedUsername = (profileData.username || cachedUsername || "").trim();
+          if (persistedUsername) {
+            storage.setUserProfile(persistedUsername, {
+              profileImage:
+                (!isDefaultAvatar(getProfileImageValue(profileData.profileDetail?.profilePic))
+                  ? getProfileImageValue(profileData.profileDetail?.profilePic)
+                  : "") ||
+                profileData.profilePicture ||
+                cachedProfile?.profileImage ||
+                matchedPost?.authorProfileImage ||
+                "",
+              bio: profileData.profileDetail?.bio || cachedProfile?.bio || "",
+              fullName:
+                profileData.profileDetail?.fullName ||
+                profileData.fullName ||
+                matchedPost?.authorFullName ||
+                persistedUsername,
+              about: profileData.profileDetail?.aboutMe || cachedProfile?.about || "",
+            });
           }
+        } else {
+          setTargetUser(null);
+          setFollowers([]);
+          setFollowing([]);
+          setProfileStats({});
+          setIsFollowing(false);
         }
       };
       void loadProfile();
@@ -113,6 +211,8 @@ const Profile = () => {
             about: profile?.about || "",
         });
         setTargetUser(null);
+        setIsFollowing(false);
+        setProfileStats({});
 
         // Load followers and following for own profile
         const loadFollowData = async () => {
@@ -132,11 +232,11 @@ const Profile = () => {
         };
         void loadFollowData();
     }
-  }, [isOwnProfile, username, profile?.fullName, profile?.location, profile?.about, user?.id, user?.username]);
+  }, [isOwnProfile, profileParam, posts, targetUser?.username, user?.id, user?.username]);
 
   const currentDisplayName = isOwnProfile 
     ? (profile?.fullName || user?.username || "Profile")
-    : (form.fullName || username || "Profile");
+    : (form.fullName || targetUser?.username || profileUsername || "Profile");
   const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
 
   const visiblePosts = posts.filter((post) => {
@@ -146,6 +246,15 @@ const Profile = () => {
     const haystacks = [post.title, post.content, post.excerpt, post.authorUsername, ...(post.tags ?? [])];
     return haystacks.some((value) => value.toLowerCase().includes(query));
   });
+  const storyCount = posts.filter((post) =>
+    isOwnProfile
+      ? matchesAuthorUsername(post.authorUsername, user?.username)
+      : post.authorId === resolvedProfileId
+  ).length;
+  const displayedStoriesCount = isOwnProfile ? storyCount : profileStats.postsCount ?? storyCount ?? 0;
+  const displayedFollowersCount = isOwnProfile ? followers.length : profileStats.followersCount ?? targetUser?.followersCount ?? followers.length;
+  const displayedFollowingCount = isOwnProfile ? following.length : profileStats.followingCount ?? targetUser?.followingCount ?? following.length;
+  const displayedEmail = isOwnProfile ? user?.email || "No email" : targetUser?.email || "No email";
 
   const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -185,9 +294,8 @@ const Profile = () => {
   
   const handleFollowToggle = async () => {
     if (!user || followPending) return;
-    
-    const targetPost = posts.find(p => p.authorUsername === username);
-    const targetUserId = targetPost?.authorId || targetUser?._id || targetUser?.id;
+
+    const targetUserId = targetUser?._id || targetUser?.id || resolvedProfileId;
     
     if (!targetUserId) {
         toast.error("Could not find user details to follow.");
@@ -199,11 +307,30 @@ const Profile = () => {
         if (isFollowing) {
             await unfollowUser(targetUserId);
             setIsFollowing(false);
-            toast.success(`Unfollowed ${username}`);
+            setFollowers((current) =>
+              current.filter((entry) => getFollowUserId(entry) !== (user.id || user.username))
+            );
+            setProfileStats((current) => ({
+              ...current,
+              followersCount: Math.max(0, (current.followersCount ?? followers.length) - 1),
+            }));
+            toast.success(`Unfollowed ${profileUsername || "user"}`);
         } else {
             await followUser(targetUserId);
             setIsFollowing(true);
-            toast.success(`Following ${username}`);
+            setFollowers((current) => {
+              const nextId = user.id || user.username;
+              if (!nextId || current.some((entry) => getFollowUserId(entry) === nextId)) {
+                return current;
+              }
+
+              return [...current, { _id: nextId, username: user.username }];
+            });
+            setProfileStats((current) => ({
+              ...current,
+              followersCount: (current.followersCount ?? followers.length) + 1,
+            }));
+            toast.success(`Following ${profileUsername || "user"}`);
         }
     } catch (error) {
         toast.error("Failed to update follow status.");
@@ -382,7 +509,7 @@ const Profile = () => {
                         <h2 className="font-heading text-4xl font-bold text-slate-900 dark:text-[#e1e2eb]">
                           {currentDisplayName}
                         </h2>
-                        <p className="mt-1 text-sm text-slate-600 dark:text-[#c4c6cc]">@{username || user?.username}</p>
+                        <p className="mt-1 text-sm text-slate-600 dark:text-[#c4c6cc]">@{profileUsername || (isOwnProfile ? user?.username : "")}</p>
                       </div>
 
                       {!editing ? (
@@ -413,9 +540,7 @@ const Profile = () => {
 
                     <div className="mt-4 flex flex-wrap justify-center gap-3 text-xs text-slate-600 dark:text-[#c4c6cc] lg:justify-start">
                       <InfoPill icon={<Shield className="h-3 w-3" />} label={(isOwnProfile ? user?.role : targetUser?.role) || "user"} />
-                      {!isOwnProfile && targetUser?.email ? null : (
-                        <InfoPill icon={<Mail className="h-3 w-3" />} label={user?.email || "No email"} />
-                      )}
+                      <InfoPill icon={<Mail className="h-3 w-3" />} label={displayedEmail} />
                       {form.location ? <InfoPill icon={<MapPin className="h-3 w-3" />} label={form.location} /> : null}
                     </div>
 
@@ -431,16 +556,16 @@ const Profile = () => {
                   <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                     <ProfileStatCard 
                       label="Stories" 
-                      value={`${posts.filter((post) => post.authorUsername === user?.username).length}`} 
+                      value={`${displayedStoriesCount}`} 
                     />
                     <ProfileStatCard 
                       label="Followers" 
-                      value={`${followers.length}`} 
+                      value={`${displayedFollowersCount}`} 
                       onClick={() => setShowFollowersList(true)}
                     />
                     <ProfileStatCard 
                       label="Following" 
-                      value={`${following.length}`} 
+                      value={`${displayedFollowingCount}`} 
                       onClick={() => setShowFollowingList(true)}
                     />
                     <ProfileStatCard label="Status" value="Active" />
@@ -449,15 +574,15 @@ const Profile = () => {
                   <div className="space-y-5">
                     <div className="grid gap-4 sm:grid-cols-2">
                       <Field label="Username">
-                        <Input value={user?.username || ""} disabled className="border-slate-300 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-[#10131a] dark:text-[#c4c6cc]" />
+                        <Input value={isOwnProfile ? user?.username || "" : targetUser?.username || ""} disabled className="border-slate-300 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-[#10131a] dark:text-[#c4c6cc]" />
                       </Field>
                       <Field label="Email">
-                        <Input value={user?.email || ""} disabled className="border-slate-300 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-[#10131a] dark:text-[#c4c6cc]" />
+                        <Input value={displayedEmail} disabled className="border-slate-300 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-[#10131a] dark:text-[#c4c6cc]" />
                       </Field>
                     </div>
 
                     <Field label="Role">
-                      <Input value={user?.role || ""} disabled className="border-slate-300 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-[#10131a] dark:text-[#c4c6cc]" />
+                      <Input value={isOwnProfile ? user?.role || "" : targetUser?.role || ""} disabled className="border-slate-300 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-[#10131a] dark:text-[#c4c6cc]" />
                     </Field>
 
                     <Field label="Full Name">
@@ -709,15 +834,20 @@ function FollowListDialog({
               {users.map((u) => {
                 const displayName = u.username || u.name || "User";
                 const profilePic = u.profileDetail?.profilePic || u.profileImage || "";
+                const targetUserId = u._id || u.id;
                 
                 return (
                   <div 
-                    key={u._id || u.id}
+                    key={targetUserId || u.username}
                     onClick={() => {
+                      if (!targetUserId) return;
                       onClose();
-                      navigate(`/profile/${u.username}`);
+                      navigate(`/user-detail/${targetUserId}`);
                     }}
-                    className="flex items-center justify-between p-3 rounded-xl transition-colors hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                    className={cn(
+                      "flex items-center justify-between rounded-xl p-3 transition-colors dark:hover:bg-white/5",
+                      targetUserId ? "cursor-pointer hover:bg-slate-50" : "cursor-not-allowed opacity-60"
+                    )}
                   >
                     <div className="flex items-center gap-3">
                       <Avatar className="h-10 w-10">
@@ -731,7 +861,9 @@ function FollowListDialog({
                         <p className="text-xs text-zinc-500 dark:text-[#8e9196]">@{u.username}</p>
                       </div>
                     </div>
-                    <Button variant="ghost" size="sm" className="text-xs h-8">View</Button>
+                    <Button variant="ghost" size="sm" className="h-8 text-xs" disabled={!targetUserId}>
+                      View
+                    </Button>
                   </div>
                 );
               })}

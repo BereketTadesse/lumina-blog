@@ -16,6 +16,7 @@ import Dashboard from "./pages/Dashboard";
 import Analytics from "./pages/Analytics";
 import Explore from "./pages/Explore";
 import Profile from "./pages/Profile";
+import UserDetail from "./pages/UserDetail";
 import NotFound from "./pages/NotFound";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
@@ -42,7 +43,8 @@ const App = () => (
             <Route path="/dashboard" element={<RequireOnboardingComplete><Dashboard /></RequireOnboardingComplete>} />
             <Route path="/analytics" element={<RequireOnboardingComplete><Analytics /></RequireOnboardingComplete>} />
             <Route path="/explore" element={<Explore />} />
-            <Route path="/profile/:username?" element={<RequireOnboardingComplete><Profile /></RequireOnboardingComplete>} />
+            <Route path="/profile" element={<RequireOnboardingComplete><Profile /></RequireOnboardingComplete>} />
+            <Route path="/user-detail/:userId" element={<RequireOnboardingComplete><UserDetail /></RequireOnboardingComplete>} />
             <Route path="/forgot-password" element={<RedirectIfLoggedIn><ForgotPassword /></RedirectIfLoggedIn>} />
             <Route path="/reset-password/:token" element={<RedirectIfLoggedIn><ResetPassword /></RedirectIfLoggedIn>} />
             <Route path="/posts/:slug" element={<PostBySlug />} />

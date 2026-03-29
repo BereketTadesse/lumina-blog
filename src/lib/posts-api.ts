@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Post, storage, type BackendUser } from "@/lib/storage";
+import { Post, storage, type BackendUserProfileResponse } from "@/lib/storage";
 import { Comment, interactions, FOLLOW_UPDATED_EVENT } from "@/lib/interactions";
 import type { FollowUpdatedDetail } from "@/lib/interactions";
 
@@ -13,6 +13,8 @@ const COMMENT_PREFETCH_CONCURRENCY = 2;
 type ApiAuthor = {
   _id?: string;
   id?: string;
+  userId?: string;
+  user_id?: string;
   username?: string;
   fullName?: string;
   name?: string;
@@ -27,6 +29,15 @@ type ApiAuthor = {
 type ApiBlog = {
   _id?: string;
   id?: string;
+  authorId?: string;
+  author_id?: string;
+  userId?: string;
+  user_id?: string;
+  createdBy?: string | ApiAuthor;
+  created_by?: string | ApiAuthor;
+  owner?: string | ApiAuthor;
+  postedBy?: string | ApiAuthor;
+  posted_by?: string | ApiAuthor;
   title?: string;
   content?: string;
   excerpt?: string;
@@ -110,8 +121,13 @@ const extractImageUrl = (...candidates: ImageCandidate[]): string => {
   const CLOUDINARY_BASE = "https://res.cloudinary.com/dqehxoxxh/image/upload/";
   const isAbsolute = (url: string) =>
     url.startsWith("http://") || url.startsWith("https://") || url.startsWith("//");
+  const isDefaultAvatar = (url: string) => {
+    const normalized = url.trim().toLowerCase();
+    return normalized === "default-avatar.png" || normalized.endsWith("/default-avatar.png");
+  };
   const normalize = (url: string) => {
     const trimmed = url.trim();
+    if (!trimmed || isDefaultAvatar(trimmed)) return "";
     if (trimmed.startsWith("//")) return `https:${trimmed}`;
     if (isAbsolute(trimmed)) return trimmed;
     if (trimmed.match(/\.(png|jpg|jpeg|webp|gif|svg)$|v\d+/i)) {
@@ -125,7 +141,7 @@ const extractImageUrl = (...candidates: ImageCandidate[]): string => {
 
     if (typeof candidate === "string" && candidate.trim()) {
       const trimmed = candidate.trim();
-      if (trimmed) {
+      if (trimmed && !isDefaultAvatar(trimmed)) {
         return normalize(trimmed);
       }
       continue;
@@ -197,8 +213,50 @@ const toAuthorUsername = (blog: ApiBlog) => {
 const toAuthorId = (blog: ApiBlog) => {
   const author = typeof blog.author === "object" && blog.author ? blog.author : null;
   const user = typeof blog.user === "object" && blog.user ? blog.user : null;
+  const createdBy = typeof blog.createdBy === "object" && blog.createdBy ? blog.createdBy : null;
+  const createdByAlt = typeof blog.created_by === "object" && blog.created_by ? blog.created_by : null;
+  const owner = typeof blog.owner === "object" && blog.owner ? blog.owner : null;
+  const postedBy = typeof blog.postedBy === "object" && blog.postedBy ? blog.postedBy : null;
+  const postedByAlt = typeof blog.posted_by === "object" && blog.posted_by ? blog.posted_by : null;
 
-  return author?._id || author?.id || user?._id || user?.id || "";
+  const directCandidates = [
+    blog.authorId,
+    blog.author_id,
+    author?._id,
+    author?.id,
+    author?.userId,
+    author?.user_id,
+    createdBy?._id,
+    createdBy?.id,
+    createdByAlt?._id,
+    createdByAlt?.id,
+    owner?._id,
+    owner?.id,
+    postedBy?._id,
+    postedBy?.id,
+    postedByAlt?._id,
+    postedByAlt?.id,
+  ];
+
+  for (const candidate of directCandidates) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+
+  const normalizedAuthorUsername = toAuthorUsername(blog).toLowerCase();
+  if (user?.username?.trim().toLowerCase() === normalizedAuthorUsername) {
+    return user._id || user.id || user.userId || user.user_id || "";
+  }
+
+  const stringObjectCandidates = [blog.createdBy, blog.created_by, blog.owner, blog.postedBy, blog.posted_by];
+  for (const candidate of stringObjectCandidates) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+
+  return "";
 };
 
 const toAuthorFullName = (blog: ApiBlog) => {
@@ -232,6 +290,9 @@ const normalizeBlog = (blog: ApiBlog, index: number): Post => {
   const tags = asStringArray(blog.tags);
   const currentUser = storage.getUser();
   const currentUserId = currentUser?.id || "";
+  const authorUsername = toAuthorUsername(blog);
+  const authorFullName = toAuthorFullName(blog);
+  const authorProfileImage = toAuthorProfileImage(blog);
 
   if (tags.length === 0 && blog.category) {
     tags.push(blog.category);
@@ -244,6 +305,16 @@ const normalizeBlog = (blog: ApiBlog, index: number): Post => {
   const isDisliked = Array.isArray(blog.dislikes)
     ? blog.dislikes.some(u => (typeof u === 'string' ? u : (u as any)?._id || (u as any)?.id) === currentUserId)
     : false;
+
+  if (authorUsername && (authorFullName || authorProfileImage)) {
+    const existingProfile = storage.getUserProfile(authorUsername);
+    storage.setUserProfile(authorUsername, {
+      profileImage: authorProfileImage || existingProfile?.profileImage || "",
+      bio: existingProfile?.bio || "",
+      fullName: authorFullName || existingProfile?.fullName || authorUsername,
+      about: existingProfile?.about || "",
+    });
+  }
 
   return {
     id: blog._id || blog.id || `remote-post-${index}`,
@@ -259,10 +330,10 @@ const normalizeBlog = (blog: ApiBlog, index: number): Post => {
       blog.featured_image
     ),
     tags,
-    authorUsername: toAuthorUsername(blog),
+    authorUsername,
     authorId: toAuthorId(blog),
-    authorFullName: toAuthorFullName(blog),
-    authorProfileImage: toAuthorProfileImage(blog),
+    authorFullName,
+    authorProfileImage,
     createdAt: blog.createdAt || blog.updatedAt || new Date().toISOString(),
     likesCount: countItems(blog.likes),
     dislikesCount: countItems(blog.dislikes),
@@ -1106,12 +1177,11 @@ export const fetchDetailedFollowers = async (): Promise<any[]> => {
   }
 };
 
-export const fetchUserProfile = async (username: string): Promise<BackendUser | null> => {
+export const fetchUserProfile = async (userId: string): Promise<BackendUserProfileResponse | null> => {
   try {
-    const response = await fetch(`${USERS_API_URL}/profile/${username}`, { credentials: "include" });
+    const response = await fetch(`${USERS_API_URL}/profile/${userId}`, { credentials: "include" });
     if (!response.ok) return null;
-    const data = await response.json();
-    return data.user || data;
+    return (await response.json()) as BackendUserProfileResponse;
   } catch {
     return null;
   }
