@@ -59,11 +59,19 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   const navigate = useNavigate();
   const user = storage.getUser();
   const isOwnPost = user?.username === post?.authorUsername;
+  const resolveFollowingState = () => {
+    const currentUser = storage.getUser();
+    if (!currentUser?.following || !post?.authorId) return false;
+    return currentUser.following.some((f) => (typeof f === "string" ? f : f._id || f.id) === post.authorId);
+  };
   const [isFollowing, setIsFollowing] = useState(() => {
-    if (!user?.following || !post?.authorId) return false;
-    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === post.authorId);
+    return resolveFollowingState();
   });
   const [followPending, setFollowPending] = useState(false);
+
+  useEffect(() => {
+    setIsFollowing(resolveFollowingState());
+  }, [open, post?.authorId]);
 
   useEffect(() => {
     const handleFollowUpdate = (e: Event) => {
