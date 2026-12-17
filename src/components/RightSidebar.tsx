@@ -43,11 +43,11 @@ export const RightSidebar = () => {
     }, []);
 
     return (
-      <div className="space-y-6 rounded-[28px] border border-border/70 bg-card/95 p-6 shadow-sm dark:border-white/8 dark:bg-white/[0.04] dark:shadow-[0_24px_60px_rgba(0,0,0,0.34)]">
-        <h2 className="px-1 font-heading text-2xl font-bold text-foreground">
+      <div className="space-y-3 rounded-xl border border-border bg-card p-5">
+        <h2 className="px-1 font-heading text-lg font-bold text-foreground">
           {title}
         </h2>
-        <div className="space-y-6">
+        <div className="space-y-2">
           {posts.map((post) => {
             const interaction = interactions.get(post.id);
             const likesDisplay = interaction.likes;
@@ -55,14 +55,14 @@ export const RightSidebar = () => {
             return (
               <div
                 key={post.id}
-                className="group flex cursor-pointer items-start gap-4 transition-all hover:scale-[1.02]"
+                className="group flex cursor-pointer items-start gap-4 rounded-lg transition-colors hover:bg-secondary/60 -mx-2 p-2"
                 onClick={() => openBlog(post)}
               >
                 <div className="relative shrink-0">
                   <BlogImage
                     src={post.coverImage}
                     alt={post.title}
-                    className="h-[72px] w-[72px] rounded-2xl border border-border/50 object-cover shadow-sm transition-all group-hover:ring-2 group-hover:ring-primary/40"
+                    className="h-16 w-16 rounded-lg object-cover"
                   />
                 </div>
                 <div className="min-w-0 flex-1 space-y-1.5">
@@ -80,7 +80,7 @@ export const RightSidebar = () => {
                     </button>
                     <div className="flex items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-primary">
                       <Sparkles className="h-2.5 w-2.5" />
-                      <span>TRENDING</span>
+                      <span>Trending</span>
                     </div>
                   </div>
                 </div>

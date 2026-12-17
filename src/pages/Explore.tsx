@@ -2,13 +2,14 @@ import { useState, useMemo } from "react";
 import { Navbar } from "@/components/Navbar";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { BlogImage } from "@/components/BlogImage";
-import { storage, Post } from "@/lib/storage";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PostTile } from "@/components/PostTile";
+import { Post, storage } from "@/lib/storage";
+import { AppLayout } from "@/components/layout/AppLayout";
+import { TrendingAside } from "@/components/layout/TrendingAside";
 import { useBlogs } from "@/lib/posts-api";
-import { Search, Compass, Calendar } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Search } from "lucide-react";
+import { PopularTopics } from "@/components/PopularTopics";
 
 const Explore = () => {
   const [query, setQuery] = useState("");
@@ -25,54 +26,84 @@ const Explore = () => {
     );
   }, [allPosts, query]);
 
-  return (
-    <div className="flex min-h-screen flex-col">
-      <Navbar />
-      <div className="container flex-1 py-10">
-        <div className="flex flex-col gap-1 mb-8">
-          <div className="flex items-center gap-2 text-muted-foreground text-sm">
-            <Compass className="h-4 w-4" />
-            Explore
+  const inApp = storage.getIsLoggedIn();
+  // Between the app's two sidebars there is room for two columns; the public page fits three.
+  const gridCols = inApp ? "sm:grid-cols-2" : "md:grid-cols-2 lg:grid-cols-3";
+
+  const content = (
+    <>
+      <header>
+          <h1 className="font-heading text-4xl font-extrabold tracking-tight font-condensed md:text-5xl">Explore</h1>
+          <p className="mt-3 max-w-xl text-lg text-muted-foreground">
+            Every post on Weg, newest first. Search by title, tag or author, or open a topic.
+          </p>
+          <div className="relative mt-8 max-w-xl">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Try “react”, “golang” or an author's name"
+              aria-label="Search posts"
+              className="h-12 pl-12 text-base"
+            />
           </div>
-          <h1 className="font-heading text-3xl font-bold">Discover Posts</h1>
-        </div>
+          <PopularTopics title="Popular topics" period="all" limit={12} showFollowed className="mt-8" />
+      </header>
 
-        <div className="relative mb-8 max-w-md">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by title, tag, or author..."
-            className="pl-10"
-          />
-        </div>
+      {/* The right column is hidden below xl (and absent for visitors): show trending inline there. */}
+      {!query && (
+        <TrendingAside
+          className={`mt-8 rounded-xl border border-border bg-card p-5 ${inApp ? "xl:hidden" : "lg:max-w-md"}`}
+        />
+      )}
 
+      <div className="mt-10">
         {isLoading ? (
-          <div className="rounded-lg border border-dashed bg-muted/50 p-12 text-center">
-            <p className="text-muted-foreground">Loading posts...</p>
-          </div>
-        ) : isError ? (
-          <div className="rounded-lg border border-dashed bg-muted/50 p-12 text-center">
-            <p className="text-muted-foreground">We couldn't load posts right now.</p>
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="rounded-lg border border-dashed bg-muted/50 p-12 text-center">
-            <p className="text-muted-foreground">
-              {allPosts.length === 0
-                ? "No posts yet. Be the first to write one!"
-                : "No posts match your search."}
-            </p>
-          </div>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((post) => (
-              <ExploreCard
-                key={post.id}
-                post={post}
-                onClick={() => setSelectedPost(post)}
-              />
+          <div className={`grid gap-6 ${gridCols}`}>
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="overflow-hidden rounded-xl border border-border bg-card">
+                <Skeleton className="aspect-[16/9] w-full rounded-none" />
+                <div className="space-y-3 p-5">
+                  <Skeleton className="h-5 w-4/5" />
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-2/3" />
+                </div>
+              </div>
             ))}
           </div>
+        ) : isError ? (
+          <div className="rounded-xl border border-dashed border-border p-12 text-center">
+            <p className="font-medium">Posts didn't load.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Check your connection, then reload the page.</p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border p-12 text-center">
+            {allPosts.length === 0 ? (
+              <>
+                <p className="font-medium">No posts yet.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Write the first one from your dashboard.</p>
+              </>
+            ) : (
+              <>
+                <p className="font-medium">No posts match “{query}”.</p>
+                <button type="button" onClick={() => setQuery("")} className="mt-2 text-sm font-semibold text-primary hover:underline">
+                  Clear search
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            <p className="mb-5 text-sm text-muted-foreground" aria-live="polite">
+              {filtered.length} {filtered.length === 1 ? "post" : "posts"}
+            </p>
+            <div className={`grid gap-6 ${gridCols}`}>
+              {filtered.map((post, i) => (
+                <PostTile key={post.id} post={post} onOpen={setSelectedPost} featured={i === 0 && !query} />
+              ))}
+            </div>
+          </>
         )}
       </div>
 
@@ -81,82 +112,20 @@ const Explore = () => {
         open={!!selectedPost}
         onOpenChange={(open) => !open && setSelectedPost(null)}
       />
+    </>
+  );
+
+  // Signed-in readers get the app layout; visitors get the public site navbar.
+  if (inApp) {
+    return <AppLayout aside={<TrendingAside />}>{content}</AppLayout>;
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Navbar />
+      <div className="container max-w-6xl flex-1 py-12 md:py-14">{content}</div>
     </div>
   );
 };
-
-function ExploreCard({ post, onClick }: { post: Post; onClick: () => void }) {
-  const navigate = useNavigate();
-  const date = new Date(post.createdAt).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-  const profile = storage.getUserProfile(post.authorUsername);
-  const initials = post.authorUsername.slice(0, 2).toUpperCase();
-  const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
-  const authorName = post.authorFullName || profile?.fullName || post.authorUsername;
-  const handleAuthorProfile = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!post.authorId?.trim()) return;
-    navigate(`/user-detail/${post.authorId}`, {
-      state: {
-        author: {
-          id: post.authorId,
-          username: post.authorUsername,
-          fullName: authorName,
-          profileImage: authorImage,
-        },
-      },
-    });
-  };
-
-  return (
-    <article
-      onClick={onClick}
-      className="group cursor-pointer rounded-xl border bg-card shadow-sm transition-all hover:shadow-md overflow-hidden"
-    >
-      {post.coverImage && (
-        <div className="h-40 overflow-hidden">
-          <BlogImage
-            src={post.coverImage}
-            alt={post.title}
-            className="h-full w-full object-cover transition-transform group-hover:scale-105"
-          />
-        </div>
-      )}
-      <div className="p-4 space-y-3">
-        <div className="flex flex-wrap gap-1">
-          {post.tags.map((tag) => (
-            <Badge key={tag} variant="secondary" className="text-[10px]">
-              {tag}
-            </Badge>
-          ))}
-        </div>
-        <h3 className="font-heading text-lg font-semibold leading-tight group-hover:text-primary transition-colors">
-          {post.title}
-        </h3>
-        <p className="text-sm text-muted-foreground line-clamp-2">{post.excerpt}</p>
-        <button
-          type="button"
-          onClick={handleAuthorProfile}
-          className="flex w-full items-center gap-2 pt-1 text-left"
-        >
-          <Avatar className="h-6 w-6">
-            <AvatarImage src={authorImage} alt={authorName} />
-            <AvatarFallback className="bg-accent text-accent-foreground text-[9px] font-semibold">
-              {initials}
-            </AvatarFallback>
-          </Avatar>
-          <span className="text-xs font-medium">{authorName}</span>
-          <span className="text-xs text-muted-foreground flex items-center gap-1 ml-auto">
-            <Calendar className="h-3 w-3" />
-            {date}
-          </span>
-        </button>
-      </div>
-    </article>
-  );
-}
 
 export default Explore;

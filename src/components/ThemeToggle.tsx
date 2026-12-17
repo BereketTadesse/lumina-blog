@@ -8,10 +8,10 @@ export const ThemeToggle = () => {
 
   return (
     <Button
-      variant="outline"
+      variant="ghost"
       size="icon"
       type="button"
-      className="h-10 w-10 rounded-full border-border/70 bg-background/80 backdrop-blur-sm"
+      className="h-9 w-9 rounded-lg text-muted-foreground hover:text-foreground"
       onClick={() => setTheme(isDark ? "light" : "dark")}
       aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
     >

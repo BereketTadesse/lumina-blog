@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { storage } from "@/lib/storage";
+import { authApi } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 
 const dataUrlToFile = (dataUrl: string, filename: string) => {
   const [meta, base64] = dataUrl.split(",");
@@ -62,17 +64,7 @@ const OnboardingStep3 = () => {
 
     try {
       setLoading(true);
-      const res = await fetch("https://weg-blog.onrender.com/api/users/updateProfile", {
-        method: "PUT",
-        credentials: "include",
-        body: formData,
-      });
-
-      const data = await res.json().catch(() => null);
-
-      if (!res.ok) {
-        throw new Error(data?.message || "Failed to update profile. Please try again.");
-      }
+      await authApi.updateProfile(formData);
 
       // Save locally to keep the UI in sync
       storage.setProfile({
@@ -92,8 +84,8 @@ const OnboardingStep3 = () => {
       }
       storage.setOnboardingCompleted(true);
       navigate("/dashboard");
-    } catch (err: any) {
-      setServerError(err.message || "An error occurred during profile update.");
+    } catch (err) {
+      setServerError(getErrorMessage(err, "Failed to update profile. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -102,15 +94,15 @@ const OnboardingStep3 = () => {
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar />
-      <div className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md animate-fade-in">
+      <div className="auth-stage flex flex-1 items-center justify-center px-4 py-12 md:py-20">
+        <div className="auth-card w-full max-w-md">
           <OnboardingProgress currentStep={3} totalSteps={3} />
           <div className="mt-8 text-center">
             <h1 className="font-heading text-2xl font-bold">Personal details</h1>
             <p className="mt-2 text-sm text-muted-foreground">Complete your profile information.</p>
           </div>
           <div className="mt-8 space-y-4">
-            {serverError && <p className="text-sm text-destructive text-center">{serverError}</p>}
+            {serverError && <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{serverError}</p>}
             <div className="space-y-2">
               <Label>Username</Label>
               <Input value={user?.username || ""} disabled className="bg-muted" />

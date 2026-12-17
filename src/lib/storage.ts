@@ -1,9 +1,14 @@
+import { authApi } from "@/lib/api/auth";
+import { interactions } from "@/lib/interactions";
+
 export interface User {
   id?: string;
   username: string;
   email: string;
   role: string;
   following?: string[];
+  /** Topics (tags) the user follows, from GET /api/users/me. */
+  followedTags?: string[];
 }
 
 export interface Profile {
@@ -45,6 +50,7 @@ export interface BackendUser {
   profileDetail?: BackendProfileDetail | null;
   followers?: unknown[];
   following?: unknown[];
+  followedTags?: string[];
 }
 
 export interface BackendUserProfileStats {
@@ -53,10 +59,19 @@ export interface BackendUserProfileStats {
   postsCount?: number;
 }
 
+export interface BackendPagination {
+  limit?: number;
+  nextcursor?: string | null;
+  hasnextpage?: boolean;
+}
+
 export interface BackendUserProfileResponse {
   user: BackendUser;
   stats?: BackendUserProfileStats;
   isFollowing?: boolean;
+  /** Followers and following come 10 at a time; pass `nextcursor` as `after` for more. */
+  followersPagination?: BackendPagination;
+  followingPagination?: BackendPagination;
 }
 
 export interface Post {
@@ -65,7 +80,13 @@ export interface Post {
   content: string;
   excerpt: string;
   coverImage: string;
+  /** Real tags if the post has any, otherwise [category]. Use for display. */
   tags: string[];
+  /** The writer's own summary for link previews and RSS ("" when not set). */
+  summary?: string;
+  /** Only the post's real tags (each has a /tag/:tag page). */
+  topics?: string[];
+  category?: string;
   authorUsername: string;
   authorId?: string;
   authorFullName?: string;
@@ -77,6 +98,10 @@ export interface Post {
   shareCount?: number;
   userLiked?: boolean;
   userDisliked?: boolean;
+  /** The backend's slug, used to open the post (and count a view). */
+  slug?: string;
+  /** All-time views. */
+  views?: number;
 }
 
 const KEYS = {
@@ -89,8 +114,6 @@ const KEYS = {
   posts: "posts",
   profiles: "profiles",
 } as const;
-
-const LOGOUT_URL = "https://weg-blog.onrender.com/api/users/logout";
 
 const isAbsoluteUrl = (value: string) =>
   value.startsWith("http://") || value.startsWith("https://") || value.startsWith("//");
@@ -125,6 +148,20 @@ const extractImageUrl = (
 
 const trimValue = (value?: string | null) => value?.trim() || "";
 
+/** The backend may send following as ids or as populated user objects; keep only ids. */
+const toIdList = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value
+        .map((item) =>
+          typeof item === "string"
+            ? item
+            : item && typeof item === "object"
+              ? String((item as { _id?: unknown; id?: unknown })._id ?? (item as { id?: unknown }).id ?? "")
+              : ""
+        )
+        .filter(Boolean)
+    : [];
+
 export const storage = {
   getIsLoggedIn: (): boolean => localStorage.getItem(KEYS.isLoggedIn) === "true",
   setIsLoggedIn: (v: boolean) => localStorage.setItem(KEYS.isLoggedIn, String(v)),
@@ -134,7 +171,9 @@ export const storage = {
 
   getUser: (): User | null => {
     const raw = localStorage.getItem(KEYS.user);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const user = JSON.parse(raw) as User;
+    return { ...user, following: toIdList(user.following) };
   },
   setUser: (u: User) => localStorage.setItem(KEYS.user, JSON.stringify(u)),
 
@@ -162,7 +201,18 @@ export const storage = {
   },
   setUserProfile: (username: string, profile: UserProfile) => {
     const all = storage.getProfiles();
-    all[username.trim()] = profile;
+    const key = username.trim();
+    const existing = all[key];
+    if (
+      existing &&
+      existing.profileImage === profile.profileImage &&
+      existing.bio === profile.bio &&
+      existing.fullName === profile.fullName &&
+      existing.about === profile.about
+    ) {
+      return;
+    }
+    all[key] = profile;
     storage.setProfiles(all);
   },
 
@@ -180,7 +230,12 @@ export const storage = {
       username,
       email: trimValue(backendUser.email) || fallbackEmail,
       role: trimValue(backendUser.role) || "user",
-      following: (backendUser as any).following || storage.getUser()?.following || [],
+      following: Array.isArray(backendUser.following)
+        ? toIdList(backendUser.following)
+        : storage.getUser()?.following || [],
+      followedTags: Array.isArray(backendUser.followedTags)
+        ? backendUser.followedTags.filter((t): t is string => typeof t === "string")
+        : storage.getUser()?.followedTags || [],
     });
 
     if (bio) {
@@ -224,10 +279,7 @@ export const storage = {
 
   logoutFromBackend: async () => {
     try {
-      await fetch(LOGOUT_URL, {
-        method: "POST",
-        credentials: "include",
-      });
+      await authApi.logout();
     } catch {
       // Clear local state even if the network request fails.
     } finally {
@@ -244,5 +296,6 @@ export const storage = {
     localStorage.removeItem(KEYS.profile);
     localStorage.removeItem(KEYS.profiles);
     localStorage.removeItem(KEYS.posts);
+    interactions.clear();
   },
 };

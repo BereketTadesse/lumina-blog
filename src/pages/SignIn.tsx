@@ -6,6 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { storage } from "@/lib/storage";
 import { Eye, EyeOff } from "lucide-react";
+import { authApi } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
+import type { AuthRequiredState } from "@/hooks/use-require-auth";
 
 const SignIn = () => {
   const navigate = useNavigate();
@@ -15,6 +18,16 @@ const SignIn = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const authRequired =
+    (location.state as Partial<AuthRequiredState> | null)?.reason === "auth-required"
+      ? (location.state as AuthRequiredState)
+      : null;
+  // Send people back to the page they were on, except the landing page,
+  // which redirects signed-in users to the dashboard anyway.
+  const returnTo =
+    authRequired?.from && authRequired.from !== "/" && !authRequired.from.startsWith("/signin")
+      ? authRequired.from
+      : "/dashboard";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,39 +40,21 @@ const SignIn = () => {
 
     try {
       setLoading(true);
-      const res = await fetch("https://weg-blog.onrender.com/api/users/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-        body: JSON.stringify({ email, password }),
-      });
+      await authApi.login(email, password);
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to sign in. Please check your credentials."));
+      setLoading(false);
+      return;
+    }
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.message || "Failed to sign in. Please check your credentials.");
-      }
-
+    try {
       // Since the backend sets an HTTP-only cookie, we are logged in.
       storage.setIsLoggedIn(true);
 
       // Now check if their profile is complete
-      const meRes = await fetch("https://weg-blog.onrender.com/api/users/me", {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-      });
+      const meData = await authApi.me().catch(() => null);
 
-      if (meRes.ok) {
-        const meData = await meRes.json();
-
-        // Debug exactly what the backend gives us!
-        console.log("BACKEND /me RESPONSE:", meData);
-
+      if (meData) {
         // Determine if profile is complete based on backend user data.
         const backendUser = meData.user;
 
@@ -75,7 +70,7 @@ const SignIn = () => {
 
         if (isComplete) {
           storage.setOnboardingCompleted(true);
-          navigate("/dashboard");
+          navigate(returnTo, { replace: true });
         } else {
           storage.setOnboardingCompleted(false);
           navigate("/onboarding/step-1");
@@ -85,11 +80,11 @@ const SignIn = () => {
         if (!storage.getOnboardingCompleted()) {
           navigate("/onboarding/step-1");
         } else {
-          navigate("/dashboard");
+          navigate(returnTo, { replace: true });
         }
       }
-    } catch (err: any) {
-      setError(err.message || "An error occurred during sign in.");
+    } catch (err) {
+      setError(getErrorMessage(err, "An error occurred during sign in."));
     } finally {
       setLoading(false);
     }
@@ -98,19 +93,28 @@ const SignIn = () => {
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar />
-      <div className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md animate-fade-in">
-          <div className="text-center mb-8">
-            <h1 className="font-heading text-3xl font-bold">Welcome back</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Sign in to your D7 Blog account.</p>
+      <div className="auth-stage flex flex-1 items-center justify-center px-4 py-12 md:py-20">
+        <div className="auth-card w-full max-w-md">
+          <div className="mb-8">
+            <h1 className="font-heading text-3xl font-extrabold tracking-tight">Welcome back</h1>
+            <p className="mt-2 text-sm text-muted-foreground">Sign in to your Weg account.</p>
           </div>
+          {authRequired && (
+            <p className="mb-4 rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-foreground">
+              Sign in to {authRequired.action}. New to Weg?{" "}
+              <Link to="/signup" className="font-semibold text-primary hover:underline">
+                Create a free account
+              </Link>{" "}
+              in under a minute.
+            </p>
+          )}
           {location.state?.reason === "session-expired" && (
-            <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <p className="mb-4 rounded-lg border border-saffron/40 bg-saffron/10 px-4 py-3 text-sm text-foreground">
               Your session expired. Please sign in again.
             </p>
           )}
           <form onSubmit={handleSubmit} className="space-y-4">
-            {error && <p className="text-sm text-destructive text-center">{error}</p>}
+            {error && <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{error}</p>}
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
@@ -141,12 +145,12 @@ const SignIn = () => {
               </div>
             </div>
             <Button type="submit" className="w-full" size="lg" disabled={loading}>
-              {loading ? "Signing In..." : "Sign In"}
+              {loading ? "Signing in..." : "Sign in"}
             </Button>
           </form>
-          <p className="mt-6 text-center text-sm text-muted-foreground">
+          <p className="mt-8 border-t border-border pt-6 text-sm text-muted-foreground">
             Don't have an account?{" "}
-            <Link to="/signup" className="font-medium text-primary hover:underline">Sign Up</Link>
+            <Link to="/signup" className="font-medium text-primary hover:underline">Sign up</Link>
           </p>
         </div>
       </div>

@@ -1,9 +1,9 @@
+import { TagList } from "@/components/TagList";
 import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
 import { INTERACTIONS_UPDATED_EVENT, interactions, PostInteractions } from "@/lib/interactions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { BlogImage } from "@/components/BlogImage";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   ThumbsUp,
@@ -13,8 +13,8 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { cn, createPostShareUrl } from "@/lib/utils";
-import { fetchCommentsByPost, toggleBlogLike, incrementBlogShare } from "@/lib/posts-api";
+import { cn, createPostShareUrl, profilePath } from "@/lib/utils";
+import { toggleBlogLike, incrementBlogShare } from "@/lib/posts-api";
 import { useNavigate } from "react-router-dom";
 
 interface Props {
@@ -47,7 +47,6 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
     };
 
     window.addEventListener(INTERACTIONS_UPDATED_EVENT, sync);
-    void fetchCommentsByPost(post.id).then(sync).catch(() => undefined);
 
     return () => window.removeEventListener(INTERACTIONS_UPDATED_EVENT, sync);
   }, [post.id]);
@@ -65,7 +64,7 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
   const handleAuthorProfile = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!post.authorId?.trim()) return;
-    navigate(`/user-detail/${post.authorId}`, {
+    navigate(profilePath({ id: post.authorId, username: post.authorUsername }), {
       state: {
         author: {
           id: post.authorId,
@@ -128,16 +127,11 @@ export const FeedItem = ({ post, onReadMore }: Props) => {
       </div>
 
       <div className="relative z-10 w-full max-w-3xl px-5 pb-10 sm:px-10 sm:pb-16">
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          {post.tags.map((tag) => (
-            <Badge
-              key={tag}
-              className="border-white/20 bg-white/15 text-xs text-white backdrop-blur-sm hover:bg-white/25"
-            >
-              {tag}
-            </Badge>
-          ))}
-        </div>
+        <TagList
+          post={post}
+          className="mb-3"
+          chipClassName="rounded-full border border-white/20 bg-white/15 text-white backdrop-blur-sm hover:bg-white/25"
+        />
 
         <h2 className="mb-3 font-heading text-2xl font-bold leading-tight text-white sm:text-4xl">
           {post.title}

@@ -14,10 +14,10 @@ export const LeftSidebar = ({ activeView, onChangeView }: LeftSidebarProps) => {
     return (
       <button
         onClick={() => view && onChangeView(view)}
-        className={`w-full rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+        className={`w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
           isActive
-            ? "bg-accent text-accent-foreground"
-            : "text-foreground hover:bg-accent/80 hover:text-accent-foreground"
+            ? "bg-accent font-semibold text-accent-foreground"
+            : "text-foreground hover:bg-secondary"
         }`}
       >
         {label}
@@ -27,9 +27,9 @@ export const LeftSidebar = ({ activeView, onChangeView }: LeftSidebarProps) => {
 
   return (
     <aside className="hidden animate-fade-in space-y-5 lg:block">
-      <div className="rounded-3xl border border-border/70 bg-card/85 p-6 shadow-sm dark:border-white/8 dark:bg-white/[0.04] dark:shadow-[0_18px_45px_rgba(0,0,0,0.32)]">
+      <div className="rounded-xl border border-border bg-card p-5">
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
             <LayoutDashboard className="h-3 w-3" />
             Personal Dashboard
           </div>
@@ -39,9 +39,9 @@ export const LeftSidebar = ({ activeView, onChangeView }: LeftSidebarProps) => {
         </div>
       </div>
 
-      <div className="rounded-3xl border border-border/70 bg-card/85 p-5 shadow-sm dark:border-white/8 dark:bg-white/[0.04] dark:shadow-[0_18px_45px_rgba(0,0,0,0.32)]">
+      <div className="rounded-xl border border-border bg-card p-3">
         <nav className="space-y-1">
-          <div className="mb-3 px-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Manage</div>
+          <div className="mb-3 px-3 text-xs font-semibold tracking-[0.18em] text-muted-foreground">Manage</div>
           {navButton("All Posts", "all")}
           {navButton("My Posts", "mine")}
           {navButton("Analytics")}

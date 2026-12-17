@@ -1,65 +1,93 @@
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import { Navbar } from "@/components/Navbar";
-import { Footer } from "@/components/Footer";
+import { LandingNavbar } from "@/components/landing/LandingNavbar";
+import { LandingFooter } from "@/components/landing/LandingFooter";
 import { PostCard } from "@/components/PostCard";
 import { Button } from "@/components/ui/button";
 import { useBlogs } from "@/lib/posts-api";
-import { Monitor, Zap, Users, BookOpen, ArrowRight } from "lucide-react";
+import { Share2, Code2, Hash, MessageCircle, ArrowRight } from "lucide-react";
 
 const features = [
   {
-    icon: Monitor,
-    title: "Write Freely",
-    description: "A distraction-free editor designed for long-form technical writing.",
+    icon: Share2,
+    title: "Share it anywhere",
+    description: "Every post has its own link that shows a proper preview on Telegram, WhatsApp and X.",
   },
   {
-    icon: Users,
-    title: "Build Community",
-    description: "Connect with developers and thinkers who share your interests.",
+    icon: Code2,
+    title: "An editor made for code",
+    description: "Markdown with headings, code blocks and pictures. Your draft saves while you type.",
   },
   {
-    icon: Zap,
-    title: "Grow Your Reach",
-    description: "Get your ideas seen by the right audience through smart discovery.",
+    icon: Hash,
+    title: "Follow what you care about",
+    description: "Follow writers and topics like #react or #golang. Their new posts show up in your feed.",
   },
   {
-    icon: BookOpen,
-    title: "Learn & Share",
-    description: "Explore curated tech content from writers around the world.",
+    icon: MessageCircle,
+    title: "Talk it through",
+    description: "Readers like, comment and reply, so every post turns into a conversation.",
   },
 ];
 
 const howItWorks = [
-  { step: "01", title: "Create an account", description: "Sign up in seconds and set up your profile." },
-  { step: "02", title: "Write your first post", description: "Use our clean editor to share your ideas." },
-  { step: "03", title: "Reach your audience", description: "Your posts are discoverable across the platform." },
+  {
+    step: "01",
+    title: "Create your account",
+    description: "Pick a username. Your profile gets its own link, like /@abebe.",
+  },
+  {
+    step: "02",
+    title: "Write your first post",
+    description: "Add a title, a cover picture and a few tags.",
+  },
+  {
+    step: "03",
+    title: "Get read and answered",
+    description: "Your post appears in Explore and on its topic pages, and your followers see it in their feed.",
+  },
 ];
 
+const LANDING_FONTS =
+  "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Manrope:wght@200..800&display=swap";
+
+/** Load the landing page's own fonts once, only when it's visited. */
+const useLandingFonts = () => {
+  useEffect(() => {
+    if (document.querySelector(`link[href="${LANDING_FONTS}"]`)) return;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = LANDING_FONTS;
+    document.head.appendChild(link);
+  }, []);
+};
+
 const Index = () => {
+  useLandingFonts();
   const { data: posts = [] } = useBlogs();
   const recentPosts = posts.slice(0, 3);
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <Navbar />
+    <div className="landing-classic flex min-h-screen flex-col">
+      <LandingNavbar />
 
       {/* Hero */}
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,hsl(var(--brand-glow))/0.24,transparent_42%),linear-gradient(135deg,hsl(var(--brand-deep))/0.08,transparent_45%,hsl(var(--primary))/0.08)] dark:bg-[radial-gradient(circle_at_top,hsl(var(--brand-glow))/0.3,transparent_38%),linear-gradient(135deg,hsl(var(--brand-deep))/0.28,transparent_48%,hsl(var(--primary))/0.16)]" />
         <div className="container relative flex flex-col items-center justify-center py-24 text-center md:py-32">
-          <h1 className="max-w-3xl font-heading text-4xl font-bold leading-tight tracking-tight md:text-6xl animate-fade-in">
-            Share tech ideas{" "}
-            <span className="bg-[linear-gradient(135deg,hsl(var(--brand-deep)),hsl(var(--primary))_52%,hsl(var(--brand-glow)))] bg-clip-text text-transparent">
-              that matter
+          <h1 className="max-w-4xl font-heading text-4xl font-bold leading-tight tracking-tight text-balance md:text-6xl animate-fade-in">
+            Where Ethiopian coders{" "}
+            <span className="whitespace-nowrap bg-[linear-gradient(135deg,hsl(var(--brand-deep)),hsl(var(--primary))_52%,hsl(var(--brand-glow)))] bg-clip-text text-transparent">
+              talk tech
             </span>
           </h1>
           <p className="mt-6 max-w-lg text-lg text-muted-foreground animate-fade-in">
-            Weg Blog is a modern platform for developers, writers, and thinkers to publish, discover, and discuss technology.
+            Write about what you build. Read how others solved the same problems, and answer them in the comments.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4 animate-fade-in">
             <Link to="/signup">
               <Button size="lg" className="gap-2">
-                Get Started <ArrowRight className="h-4 w-4" />
+                Start writing <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
             <Link to="/signin">
@@ -72,8 +100,8 @@ const Index = () => {
       {/* Features */}
       <section className="border-t border-border/70 bg-secondary/35 py-20">
         <div className="container">
-          <h2 className="text-center font-heading text-3xl font-bold">Why D7 Blog?</h2>
-          <p className="mt-3 text-center text-muted-foreground">Everything you need to share your knowledge with a clear visual identity.</p>
+          <h2 className="text-center font-heading text-3xl font-bold">Why Weg?</h2>
+          <p className="mt-3 text-center text-muted-foreground">A place to publish what you learn and hear back from people who build the same things.</p>
           <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {features.map((f) => (
               <div key={f.title} className="rounded-2xl border border-border/70 bg-card/90 p-6 shadow-card transition-all hover:-translate-y-1 hover:shadow-lg">
@@ -110,7 +138,7 @@ const Index = () => {
       {recentPosts.length > 0 && (
         <section className="border-t border-border/70 bg-secondary/35 py-20">
           <div className="container">
-            <h2 className="text-center font-heading text-3xl font-bold">Recent Posts</h2>
+            <h2 className="text-center font-heading text-3xl font-bold">Fresh from the community</h2>
             <div className="mt-12 grid gap-6 md:grid-cols-3">
               {recentPosts.map((post) => (
                 <PostCard key={post.id} post={post} />
@@ -120,7 +148,7 @@ const Index = () => {
         </section>
       )}
 
-      <Footer />
+      <LandingFooter />
     </div>
   );
 };

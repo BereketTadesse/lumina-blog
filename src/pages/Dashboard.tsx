@@ -1,12 +1,15 @@
+import { toPlainExcerpt } from "@/lib/markdown";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { CreatePostModal } from "@/components/CreatePostModal";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ReadMoreModal } from "@/components/ReadMoreModal";
 import { EditPostModal } from "@/components/EditPostModal";
+import { AppLayout } from "@/components/layout/AppLayout";
+import { TrendingAside } from "@/components/layout/TrendingAside";
+import { SaveButton } from "@/components/SaveButton";
 import { CommentItem } from "@/components/CommentItem";
 import { BlogImage } from "@/components/BlogImage";
 import { Post, storage } from "@/lib/storage";
-import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, toggleBlogDislike, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, toggleBlogLike, createBlogComment, createBlogCommentReply, deleteBlogComment, extractCreatedComment, updateBlogComment, followUser, unfollowUser } from "@/lib/posts-api";
+import { deleteBlogPost, fetchCommentsByPost, incrementBlogShare, toggleBlogDislike, updateBlogPost, useBlogs, useDraftBlogs, useSearchBlogs, useUserBlogs, useFollowingFeed, toggleBlogLike, createBlogComment, createBlogCommentReply, deleteBlogComment, extractCreatedComment, updateBlogComment, followUser, unfollowUser } from "@/lib/posts-api";
 import { INTERACTIONS_UPDATED_EVENT, interactions, type PostInteractions, FOLLOW_UPDATED_EVENT, type FollowUpdatedDetail } from "@/lib/interactions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -22,7 +25,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -30,39 +32,19 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn, createPostShareUrl } from "@/lib/utils";
-import {
-  Bell,
-  BookOpen,
-  CircleHelp,
-  Ellipsis,
-  Heart,
-  Home,
-  LineChart,
-  Loader2,
-  LogOut,
-  MessageCircle,
-  MoreVertical,
-  Plus,
-  Search,
-  Send,
-  Share2,
-  Sparkles,
-  SquarePen,
-  ThumbsDown,
-  ThumbsUp,
-  TrendingDown,
-  TrendingUp,
-  Trash2,
-  X,
-} from "lucide-react";
+import { cn, createPostShareUrl, profilePath } from "@/lib/utils";
+import { Ellipsis, Heart, MessageCircle, Send, Share2, ThumbsDown, ThumbsUp, Trash2, Eye } from "lucide-react";
 import { toast } from "sonner";
+import { authApi } from "@/lib/api/auth";
 
 const Dashboard = () => {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const storedUser = storage.getUser();
-  const [view, setView] = useState<"all" | "mine">("all");
+  // The view lives in the URL (?view=mine, ?view=following) so menus and tabs can link to it.
+  const [searchParams] = useSearchParams();
+  const viewParam = searchParams.get("view");
+  const view: "all" | "mine" | "following" =
+    viewParam === "mine" ? "mine" : viewParam === "following" ? "following" : "all";
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
   const [postToDelete, setPostToDelete] = useState<Post | null>(null);
@@ -94,17 +76,7 @@ const Dashboard = () => {
 
     const syncUserId = async () => {
       try {
-        const response = await fetch("https://weg-blog.onrender.com/api/users/me", {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          credentials: "include",
-        });
-
-        if (!response.ok) return;
-
-        const data = await response.json();
+        const data = await authApi.me();
         const backendUser = data?.user;
         const resolvedId = backendUser?._id || backendUser?.id;
 
@@ -197,11 +169,6 @@ const Dashboard = () => {
     }
   };
 
-  const currentUsername = storedUser?.username || "editor";
-  const currentProfile = storedUser?.username ? storage.getUserProfile(storedUser.username) : null;
-  const currentDisplayName = currentProfile?.fullName || currentUsername;
-  const currentAvatar = currentProfile?.profileImage || storage.getProfileImage() || undefined;
-  const currentInitials = currentDisplayName.slice(0, 2).toUpperCase();
 
   const visibleAllPosts = useMemo(() => {
     if (view !== "all") return [];
@@ -227,151 +194,39 @@ const Dashboard = () => {
   }, [mineSearch, mineTab, posts, view]);
 
   return (
-    <div className="min-h-screen bg-[#f6f7fb] text-slate-900 dark:bg-[#10131a] dark:text-[#e1e2eb]">
-      <header className="fixed top-0 z-50 flex h-16 w-full items-center justify-between bg-white/80 px-4 shadow-sm shadow-emerald-900/5 backdrop-blur-xl dark:bg-[#10131a]/70 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-6 lg:gap-12">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.08)] dark:border-white/10 dark:bg-[#161b23]">
-              <img src="/logo-white.jpg" alt="Weg Blog logo" className="h-8 w-8 rounded-full object-cover dark:hidden" />
-              <img src="/logo-dark.jpg" alt="Weg Blog logo" className="hidden h-8 w-8 rounded-full object-cover dark:block" />
-            </div>
-            <div className="min-w-0">
-              <p className="font-heading text-[1.75rem] italic leading-none tracking-tight text-slate-900 dark:text-[#f3f5f7]">Weg Blog</p>
-              <p className="mt-1 truncate text-[11px] uppercase tracking-[0.32em] text-emerald-700/80 dark:text-[#8e9196]">{currentDisplayName}</p>
-            </div>
-          </div>
-
-          <div className="relative hidden md:block">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-              <Input
-                value={view === "all" ? allSearch : mineSearch}
-                onChange={(event) => (view === "all" ? setAllSearch(event.target.value) : setMineSearch(event.target.value))}
-                placeholder={view === "all" ? "Search insights..." : "Search your posts..."}
-                className="w-64 rounded-full border-none bg-zinc-100/70 py-1.5 pl-10 pr-4 text-sm focus-visible:ring-1 focus-visible:ring-emerald-500/30 focus-visible:bg-white dark:bg-white/5 dark:focus-visible:bg-[#1d2026]"
-              />
-            </div>
-        </div>
-
-        <div className="flex items-center gap-3 sm:gap-4">
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => toast.message("Notifications are not wired yet.")}
-              className="rounded-full p-2 text-slate-600 transition-colors hover:bg-emerald-50 dark:text-[#c4c6cc] dark:hover:bg-white/10"
-              aria-label="Notifications"
-            >
-              <Bell className="h-5 w-5" />
-            </button>
-            <span className="absolute right-2 top-2 h-2 w-2 rounded-full border-2 border-white bg-emerald-600 dark:border-[#10131a]" />
-          </div>
-          <ThemeToggle />
-          <button
-            type="button"
-            onClick={() => navigate("/profile")}
-            className="rounded-full transition-transform hover:scale-105"
-            aria-label="Open profile"
-          >
-            <Avatar className="h-8 w-8 border border-slate-300 dark:border-white/10">
-              <AvatarImage src={currentAvatar} alt={currentDisplayName} />
-              <AvatarFallback className="bg-slate-200 text-[9px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
-                {currentInitials}
-              </AvatarFallback>
-            </Avatar>
-          </button>
-        </div>
-      </header>
-
-      <main className="pb-10 pt-16">
-        <div className="flex min-h-[calc(100vh-64px)]">
-            <aside className="fixed left-0 top-16 hidden h-[calc(100vh-64px)] w-64 border-r border-zinc-100 bg-zinc-50 lg:flex lg:flex-col dark:border-white/5 dark:bg-[#11141b]">
-              <div className="p-6">
-                <div className="mb-8">
-                  <h2 className="font-heading text-xl text-zinc-900 dark:text-[#e1e2eb]">The Archive</h2>
-                  <p className="text-xs font-medium uppercase tracking-[0.24em] text-zinc-500 dark:text-[#8e9196]">Weg Workspace</p>
-                </div>
-                <CreatePostModal
-                  onCreated={refresh}
-                  trigger={
-                    <button type="button" className="mb-8 flex w-full items-center justify-center gap-2 rounded-md bg-gradient-to-b from-[#006d37] to-[#49e183] py-3 font-bold text-white transition-transform active:scale-95">
-                      <Plus className="h-5 w-5" />
-                      New Story
-                    </button>
-                  }
-                />
-                <nav className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => setView("all")}
-                    className={cn(
-                      "flex w-full items-center gap-3 px-4 py-2.5 transition-all",
-                      view === "all"
-                        ? "rounded-md border-r-4 border-emerald-600 bg-emerald-50/60 font-bold text-emerald-800 dark:bg-white/5 dark:text-[#4ae183]"
-                        : "font-medium text-zinc-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-[#4ae183]"
-                    )}
-                  >
-                    <Home className="h-5 w-5" />
-                    Dashboard
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setView("mine")}
-                    className={cn(
-                      "flex w-full items-center gap-3 px-4 py-2.5 transition-all",
-                      view === "mine"
-                        ? "rounded-md border-r-4 border-emerald-600 bg-emerald-50/60 font-bold text-emerald-800 dark:bg-white/5 dark:text-[#4ae183]"
-                        : "font-medium text-zinc-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-[#4ae183]"
-                    )}
-                  >
-                    <SquarePen className="h-5 w-5" />
-                    Posts
-                  </button>
-                  <button type="button" onClick={() => navigate("/analytics")} className="flex w-full items-center gap-3 px-4 py-2.5 font-medium text-zinc-600 transition-all hover:bg-emerald-50 hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:bg-white/5 dark:hover:text-[#4ae183]">
-                    <LineChart className="h-5 w-5" />
-                    Analytics
-                  </button>
-                </nav>
-              </div>
-              <div className="mt-auto border-t border-zinc-100 p-6 dark:border-white/5">
-                <button type="button" className="flex items-center gap-3 px-4 py-2 text-sm text-zinc-600 transition-colors hover:text-emerald-700 dark:text-[#c4c6cc] dark:hover:text-[#4ae183]">
-                  <CircleHelp className="h-4 w-4" />
-                  Help Center
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await storage.logoutFromBackend();
-                    navigate("/");
-                  }}
-                  className="flex items-center gap-3 px-4 py-2 text-sm text-zinc-600 transition-colors hover:text-red-600 dark:text-[#c4c6cc] dark:hover:text-red-400"
-                >
-                  <LogOut className="h-4 w-4" />
-                  Log Out
-                </button>
-              </div>
-            </aside>
-
-            <section className="min-w-0 flex-1 px-4 py-12 lg:ml-64 xl:mr-80 xl:px-12">
-              <div className="mx-auto max-w-5xl">
-                {view === "all" ? (
+    <AppLayout
+      search={
+        view === "following"
+          ? undefined
+          : {
+              value: view === "all" ? allSearch : mineSearch,
+              onChange: (value) => (view === "all" ? setAllSearch(value) : setMineSearch(value)),
+              placeholder: view === "all" ? "Search posts" : "Search your posts",
+            }
+      }
+      aside={<TrendingAside />}
+    >
+              <div>
+                {view === "following" ? (
                   <>
-                    <header className="mb-16">
-                      <h1 className="mb-4 font-heading text-5xl font-bold text-slate-900 dark:text-[#e1e2eb]">Curated Insights</h1>
-                      <p className="max-w-xl text-zinc-500 dark:text-[#c4c6cc]">
-                        A selection of the most thought-provoking narratives from the Weg community, curated for clarity and depth.
-                      </p>
-                    </header>
+                    <FeedHeader view="following" />
+                    <FollowingFeed onOpen={setSelectedPost} />
+                  </>
+                ) : view === "all" ? (
+                  <>
+                    <FeedHeader view="all" />
 
                     <div className="space-y-16">
                       {isLoading ? (
-                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-white p-12 text-center text-zinc-500 dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-white p-12 text-center text-zinc-500 dark:border-white/10 dark:bg-[#1c2142] dark:text-[#c5cadb]">
                           Loading posts...
                         </div>
                       ) : isError ? (
-                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-white p-12 text-center text-zinc-500 dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-white p-12 text-center text-zinc-500 dark:border-white/10 dark:bg-[#1c2142] dark:text-[#c5cadb]">
                           We could not load posts right now.
                         </div>
                       ) : visibleAllPosts.length === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-white p-12 text-center text-zinc-500 dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-white p-12 text-center text-zinc-500 dark:border-white/10 dark:bg-[#1c2142] dark:text-[#c5cadb]">
                           No posts match your search.
                         </div>
                       ) : (
@@ -389,19 +244,19 @@ const Dashboard = () => {
                 ) : (
                   <>
                     <header className="mb-10">
-                      <h1 className="font-heading text-4xl font-bold text-slate-900 dark:text-[#e1e2eb]">My Posts</h1>
-                      <p className="mt-3 max-w-xl text-zinc-500 dark:text-[#c4c6cc]">
+                      <h1 className="font-heading text-4xl font-bold text-slate-900 dark:text-[#eceef5]">My Posts</h1>
+                      <p className="mt-3 max-w-xl text-zinc-500 dark:text-[#c5cadb]">
                         Manage your published stories from the same workspace shell. Search, edit, and review performance without leaving the feed.
                       </p>
                     </header>
 
-                    <nav className="mb-8 flex w-fit gap-2 rounded-full bg-slate-200 p-1 dark:bg-[#191c22]">
+                    <nav className="mb-8 flex w-fit gap-2 rounded-full bg-slate-200 p-1 dark:bg-[#171b38]">
                       <button
                         type="button"
                         onClick={() => setMineTab("published")}
                         className={cn(
                           "rounded-full px-6 py-2 text-sm font-bold tracking-wide transition-all",
-                          mineTab === "published" ? "bg-[#4ae183] text-[#003919]" : "text-slate-600 hover:bg-white dark:text-[#c4c6cc] dark:hover:bg-[#1d2026]"
+                          mineTab === "published" ? "bg-[#5cc79f] text-[#06382a]" : "text-slate-600 hover:bg-white dark:text-[#c5cadb] dark:hover:bg-[#1c2142]"
                         )}
                       >
                         Published
@@ -411,7 +266,7 @@ const Dashboard = () => {
                         onClick={() => setMineTab("drafts")}
                         className={cn(
                           "rounded-full px-6 py-2 text-sm font-bold tracking-wide transition-all",
-                          mineTab === "drafts" ? "bg-[#4ae183] text-[#003919]" : "text-slate-600 hover:bg-white dark:text-[#c4c6cc] dark:hover:bg-[#1d2026]"
+                          mineTab === "drafts" ? "bg-[#5cc79f] text-[#06382a]" : "text-slate-600 hover:bg-white dark:text-[#c5cadb] dark:hover:bg-[#1c2142]"
                         )}
                       >
                         Drafts
@@ -420,15 +275,15 @@ const Dashboard = () => {
 
                     <section className="space-y-6">
                       {isLoading ? (
-                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1c2142] dark:text-[#c5cadb]">
                           Loading posts...
                         </div>
                       ) : isError ? (
-                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1c2142] dark:text-[#c5cadb]">
                           We could not load your posts right now.
                         </div>
                       ) : visibleMinePosts.length === 0 ? (
-                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1d2026] dark:text-[#c4c6cc]">
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-[#1c2142] dark:text-[#c5cadb]">
                           {posts.length === 0 
                             ? (mineTab === "drafts" ? "You have no drafts yet." : "You have not published any posts yet.")
                             : (mineTab === "drafts" ? "No drafts match your search." : "No posts match your search.")
@@ -452,102 +307,7 @@ const Dashboard = () => {
                   </>
                 )}
               </div>
-            </section>
 
-            <aside className="fixed right-0 top-16 hidden h-[calc(100vh-64px)] w-80 overflow-y-auto border-l border-zinc-100 bg-white p-8 xl:block dark:border-white/5 dark:bg-[#0f1319]">
-              <h3 className="mb-8 font-heading text-2xl font-bold">Trending Today</h3>
-              <div className="space-y-10">
-                {visibleAllPosts.slice(0, 3).map((post) => (
-                  <TrendingPostItem key={`trend-${post.id}`} post={post} onOpen={setSelectedPost} />
-                ))}
-              </div>
-
-              <div className="relative mt-16 overflow-hidden rounded-xl bg-emerald-900 p-6">
-                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,#4ae183,transparent)] opacity-20" />
-                <h5 className="relative z-10 mb-2 text-xs font-bold uppercase tracking-[0.24em] text-emerald-300">Premium Member</h5>
-                <p className="relative z-10 mb-6 font-heading text-lg italic text-white">
-                  Get the full Weg experience with ad-free browsing and exclusive deep-dives.
-                </p>
-                <button type="button" className="relative z-10 w-full rounded-lg bg-white py-2 text-sm font-bold text-emerald-900 transition-transform active:scale-95">
-                  Upgrade Now
-                </button>
-              </div>
-
-              <div className="mt-12 space-y-4">
-                <h3 className="font-heading text-2xl font-bold">Authors to Follow</h3>
-                <div className="space-y-4">
-                  {AUTHOR_SUGGESTIONS.map((author) => (
-                    <AuthorSuggestion key={author.name} {...author} />
-                  ))}
-                </div>
-              </div>
-            </aside>
-          </div>
-      </main>
-
-      <nav className="fixed bottom-0 left-0 z-50 flex w-full items-end justify-around border-t border-slate-200 bg-white/95 px-4 pb-4 pt-2 shadow-[0_-10px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-[#2b3150] dark:bg-[#11141b]/95 dark:shadow-[0_-10px_30px_rgba(0,0,0,0.45)] lg:hidden">
-        <button
-          type="button"
-          onClick={() => setView("all")}
-          className={cn(
-            "flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] transition-all",
-            view === "all" ? "text-[#4ae183]" : "text-slate-500 hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
-          )}
-        >
-          <Home className={cn("mb-1.5 h-[18px] w-[18px]", view === "all" && "fill-current")} />
-          Dashboard
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setView("mine")}
-          className={cn(
-            "flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] transition-all",
-            view === "mine" ? "text-[#4ae183]" : "text-slate-500 hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
-          )}
-        >
-          <SquarePen className="mb-1.5 h-[18px] w-[18px]" />
-          Posts
-        </button>
-
-        <div className="relative -top-7">
-          <CreatePostModal
-            onCreated={refresh}
-            trigger={
-              <button
-                type="button"
-                className="flex h-14 w-14 items-center justify-center rounded-full bg-[#30cf69] text-[#052b12] shadow-[0_0_28px_rgba(48,207,105,0.35)] transition-transform hover:scale-105 active:scale-95"
-                aria-label="Create a post"
-              >
-                <Plus className="h-6 w-6" />
-              </button>
-            }
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={() => navigate("/analytics")}
-          className="flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500 transition-all hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
-        >
-          <LineChart className="mb-1.5 h-[18px] w-[18px]" />
-          Analytics
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate("/profile")}
-          className="flex min-w-[72px] flex-col items-center justify-center py-2 text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500 transition-all hover:text-emerald-500 dark:text-[#c4c6cc] dark:hover:text-[#9feeba]"
-        >
-          <Avatar className="mb-1.5 h-[22px] w-[22px] border border-white/10">
-            <AvatarImage src={currentAvatar} alt={currentDisplayName} />
-            <AvatarFallback className="bg-[#272a31] text-[9px] font-semibold text-[#e1e2eb]">
-              {currentInitials}
-            </AvatarFallback>
-          </Avatar>
-          Profile
-        </button>
-      </nav>
 
       <ReadMoreModal
         post={selectedPost}
@@ -563,31 +323,31 @@ const Dashboard = () => {
       />
 
       <AlertDialog open={!!postToDelete} onOpenChange={(open) => !open && setPostToDelete(null)}>
-        <AlertDialogContent className="border-white/10 bg-[#191c22] text-[#e1e2eb] sm:max-w-lg">
+        <AlertDialogContent className="border-white/10 bg-[#171b38] text-[#eceef5] sm:max-w-lg">
           <AlertDialogHeader className="space-y-4 text-left">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/10 text-red-300">
               <Trash2 className="h-6 w-6" />
             </div>
             <div>
-              <AlertDialogTitle className="font-heading text-3xl leading-tight text-[#e1e2eb]">
+              <AlertDialogTitle className="font-heading text-3xl leading-tight text-[#eceef5]">
                 Remove this story?
               </AlertDialogTitle>
-              <AlertDialogDescription className="mt-2 text-sm leading-7 text-[#c4c6cc]">
+              <AlertDialogDescription className="mt-2 text-sm leading-7 text-[#c5cadb]">
                 This post will disappear from your dashboard and readers will no longer be able to open it.
               </AlertDialogDescription>
             </div>
           </AlertDialogHeader>
 
           {postToDelete && (
-            <div className="rounded-[20px] border border-white/8 bg-[#10131a] p-5">
-              <p className="text-[11px] uppercase tracking-[0.24em] text-[#8e9196]">Selected Post</p>
-              <h3 className="mt-3 font-heading text-xl leading-snug text-[#e1e2eb]">{postToDelete.title}</h3>
-              <p className="mt-2 line-clamp-2 text-sm leading-6 text-[#c4c6cc]">{postToDelete.content}</p>
+            <div className="rounded-[20px] border border-white/8 bg-[#121630] p-5">
+              <p className="text-xs tracking-[0.24em] text-[#a0a6bd]">Selected Post</p>
+              <h3 className="mt-3 font-heading text-xl leading-snug text-[#eceef5]">{postToDelete.title}</h3>
+              <p className="mt-2 line-clamp-2 text-sm leading-6 text-[#c5cadb]">{toPlainExcerpt(postToDelete.content, 200)}</p>
             </div>
           )}
 
           <AlertDialogFooter className="sm:justify-end">
-            <AlertDialogCancel className="rounded-2xl border-white/10 bg-transparent text-[#e1e2eb] hover:bg-white/5 hover:text-white">
+            <AlertDialogCancel className="rounded-2xl border-white/10 bg-transparent text-[#eceef5] hover:bg-white/5 hover:text-white">
               Keep It
             </AlertDialogCancel>
             <AlertDialogAction
@@ -599,16 +359,94 @@ const Dashboard = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </AppLayout>
   );
 };
 
 export default Dashboard;
 
-const AUTHOR_SUGGESTIONS = [
-  { name: "Elena Vance", specialty: "Science Writer", username: "elena_vance" },
-  { name: "Marcus Thorne", specialty: "Tech Ethics", username: "marcus_t" },
-];
+/** Heading plus the All posts / Following switch for the home feed. */
+function FeedHeader({ view }: { view: "all" | "following" }) {
+  const tabs = [
+    { key: "all", label: "All posts", to: "/dashboard" },
+    { key: "following", label: "Following", to: "/dashboard?view=following" },
+  ] as const;
+
+  return (
+    <header className="mb-12">
+      <h1 className="mb-4 font-heading text-5xl font-bold text-foreground">
+        {view === "following" ? "Following" : "Curated Insights"}
+      </h1>
+      <p className="max-w-xl text-muted-foreground">
+        {view === "following"
+          ? "New posts from the writers you follow, newest first."
+          : "A selection of the most thought-provoking narratives from the Weg community, curated for clarity and depth."}
+      </p>
+      <nav aria-label="Feed" className="mt-6 flex w-fit gap-1 rounded-lg bg-secondary p-1">
+        {tabs.map((tab) => (
+          <Link
+            key={tab.key}
+            to={tab.to}
+            aria-current={view === tab.key ? "page" : undefined}
+            className={cn(
+              "rounded-md px-4 py-1.5 text-sm font-semibold transition-colors",
+              view === tab.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {tab.label}
+          </Link>
+        ))}
+      </nav>
+    </header>
+  );
+}
+
+/** Posts from followed writers, newest first, loaded 10 at a time. */
+function FollowingFeed({ onOpen }: { onOpen: (post: Post) => void }) {
+  const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useFollowingFeed();
+  const posts = data?.pages.flatMap((page) => page.posts) ?? [];
+  const box = "rounded-2xl border border-dashed border-border bg-card p-12 text-center text-muted-foreground";
+
+  if (isLoading) return <div className={box}>Loading posts...</div>;
+
+  if (isError) {
+    return (
+      <div className={box}>
+        <p>Posts from people and topics you follow didn't load.</p>
+        <Button variant="outline" className="mt-4" onClick={() => refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  if (posts.length === 0) {
+    return (
+      <div className={box}>
+        <p className="font-medium text-foreground">Nothing from people or topics you follow yet.</p>
+        <p className="mt-1 text-sm">Follow writers or topics to see their posts here.</p>
+        <Button asChild className="mt-5">
+          <Link to="/explore">Find writers and topics on Explore</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-16">
+      {posts.map((post) => (
+        <FeedStandardCard key={post.id} post={post} onOpen={onOpen} compact />
+      ))}
+      {hasNextPage && (
+        <div className="text-center">
+          <Button variant="outline" onClick={() => fetchNextPage()} disabled={isFetchingNextPage}>
+            {isFetchingNextPage ? "Loading..." : "Load more"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const formatCompactNumber = (value: number) => {
   if (value >= 1000) {
@@ -631,9 +469,6 @@ const getAuthorMeta = (post: Post) => {
 
   return { authorName, authorImage, initials, authorId };
 };
-
-const countComments = (comments: PostInteractions["comments"]): number =>
-  comments.reduce((total, comment) => total + 1 + countComments(comment.replies ?? []), 0);
 
 function InlineComments({ postId, comments, loading, onUpdate }: { postId: string; comments: PostInteractions["comments"]; loading: boolean; onUpdate: (data: PostInteractions) => void }) {
   const currentUser = storage.getUser();
@@ -744,9 +579,9 @@ function InlineComments({ postId, comments, loading, onUpdate }: { postId: strin
   };
 
   return (
-    <div className="space-y-4 border-t border-slate-200 bg-slate-50/80 p-5 dark:border-white/5 dark:bg-[#171a20]">
+    <div className="space-y-4 border-t border-slate-200 bg-slate-50/80 p-5 dark:border-white/5 dark:bg-[#171b38]">
       {loading && (
-        <p className="text-sm text-slate-500 dark:text-[#8e9196]">Loading comments...</p>
+        <p className="text-sm text-slate-500 dark:text-[#a0a6bd]">Loading comments...</p>
       )}
 
       {comments.length > 0 ? (
@@ -767,15 +602,15 @@ function InlineComments({ postId, comments, loading, onUpdate }: { postId: strin
         </div>
       ) : (
         !loading && (
-          <p className="text-sm text-slate-500 dark:text-[#8e9196]">No comments yet.</p>
+          <p className="text-sm text-slate-500 dark:text-[#a0a6bd]">No comments yet.</p>
         )
       )}
 
-      <div className="rounded-[24px] border border-slate-200 bg-white p-2 shadow-sm dark:border-white/10 dark:bg-[#1d2026]">
+      <div className="rounded-[24px] border border-slate-200 bg-white p-2 shadow-sm dark:border-white/10 dark:bg-[#1c2142]">
         <div className="flex items-center gap-2">
           <Avatar className="h-9 w-9 border border-slate-200 dark:border-white/10">
             <AvatarImage src={currentAvatar} alt={currentDisplayName} />
-            <AvatarFallback className="bg-slate-200 text-xs font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+            <AvatarFallback className="bg-slate-200 text-xs font-semibold text-slate-700 dark:bg-[#262c50] dark:text-[#eceef5]">
               {currentInitials}
             </AvatarFallback>
           </Avatar>
@@ -785,7 +620,7 @@ function InlineComments({ postId, comments, loading, onUpdate }: { postId: strin
             onKeyDown={(e) => e.key === "Enter" && handleComment()}
             placeholder="Write a comment..."
             disabled={commentPending}
-            className="h-10 rounded-full border-none bg-slate-100/50 text-sm shadow-none focus-visible:ring-1 dark:bg-[#191c22]/50"
+            className="h-10 rounded-full border-none bg-slate-100/50 text-sm shadow-none focus-visible:ring-1 dark:bg-[#171b38]/50"
           />
           <button
             onClick={handleComment}
@@ -808,7 +643,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
   const isOwnPost = user?.username === post.authorUsername;
   const [isFollowing, setIsFollowing] = useState(() => {
     if (!user?.following || !authorId) return false;
-    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === authorId);
+    return user.following.includes(authorId);
   });
   const [followPending, setFollowPending] = useState(false);
 
@@ -854,7 +689,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
   }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
 
   useEffect(() => {
-    if (commentsLoaded) {
+    if (!showComments || commentsLoaded) {
       return;
     }
 
@@ -868,13 +703,8 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
 
         setInteraction(
           interactions.syncCounts(post.id, {
-            likes: post.likesCount,
-            dislikes: post.dislikesCount,
-            commentsCount: countComments(comments),
+            commentsCount: interactions.get(post.id).commentsCount,
             comments,
-            shares: post.shareCount,
-            userLiked: post.userLiked,
-            userDisliked: post.userDisliked,
           })
         );
         setCommentsLoaded(true);
@@ -894,7 +724,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
     return () => {
       cancelled = true;
     };
-  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
+  }, [commentsLoaded, post.id, showComments]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -988,16 +818,16 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
   };
 
   return (
-    <article className="group overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
-      <button type="button" onClick={() => onOpen(post)} className="relative block aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]">
+    <article className="group overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(27,33,64,0.08)] dark:border-white/5 dark:bg-[#1c2142] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
+      <button type="button" onClick={() => onOpen(post)} className="relative block aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#171b38]">
         <BlogImage
           src={post.coverImage}
           alt={post.title}
           className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-          loading="lazy"
+          priority
         />
         <div className="absolute bottom-5 left-5">
-          <span className="rounded-full bg-[#2fd587] px-4 py-1.5 text-xs font-bold text-white shadow-sm">
+          <span className="rounded-full bg-[#1f8a66] px-4 py-1.5 text-xs font-bold text-white shadow-sm">
             {post.tags[0] || "Feature"}
           </span>
         </div>
@@ -1009,7 +839,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
             type="button"
             onClick={() => {
               if (!post.authorId?.trim()) return;
-              navigate(`/user-detail/${post.authorId}`, {
+              navigate(profilePath({ id: post.authorId, username: post.authorUsername }), {
                 state: {
                   author: {
                     id: post.authorId,
@@ -1024,14 +854,14 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
           >
             <Avatar className="h-9 w-9 border border-zinc-200 dark:border-white/10">
               <AvatarImage src={authorImage} alt={authorName} />
-              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#262c50] dark:text-[#eceef5]">
                 {initials}
               </AvatarFallback>
             </Avatar>
             <div>
               <p className="text-sm font-bold">{authorName}</p>
-              <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
-                {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
+              <p className="text-xs tracking-[0.24em] text-zinc-400">
+                {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} min read
               </p>
             </div>
           </button>
@@ -1043,7 +873,7 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
               onClick={handleFollow}
               disabled={followPending}
               className={cn(
-                "h-8 rounded-full px-4 text-[11px] font-bold uppercase tracking-wider",
+                "h-8 rounded-full px-4 text-xs font-bold",
                 !isFollowing && "bg-emerald-600 text-white hover:bg-emerald-700"
               )}
             >
@@ -1053,13 +883,13 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
         </div>
 
         <button type="button" onClick={() => onOpen(post)} className="text-left">
-          <h2 className="font-heading text-[2.25rem] font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#e1e2eb]">
+          <h2 className="font-heading text-[2.25rem] font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#eceef5]">
             {post.title}
           </h2>
         </button>
-        <p className="mt-4 text-lg leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
+        <p className="mt-4 text-lg leading-8 text-slate-600 dark:text-[#c5cadb]">{post.excerpt}</p>
 
-        <div className="flex items-center gap-6 text-sm font-medium text-gray-600 dark:text-gray-300">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm font-medium text-gray-600 dark:text-gray-300">
           <button
             type="button"
             onClick={handleLike}
@@ -1098,6 +928,13 @@ function FeedFeatureCard({ post, onOpen }: { post: Post; onOpen: (post: Post) =>
             <Share2 size={18} className={interaction.shares > 0 ? "text-purple-600" : ""} />
             <span>{interaction.shares > 0 ? interaction.shares : 0} Shares</span>
           </button>
+
+          <span className="flex items-center gap-1" title="Views">
+            <Eye size={18} aria-hidden="true" />
+            <span>{(post.views ?? 0).toLocaleString()} {post.views === 1 ? "view" : "views"}</span>
+          </span>
+
+          <SaveButton postId={post.id} className="ml-auto" />
         </div>
       </div>
       {showComments && <InlineComments postId={post.id} comments={interaction.comments} loading={commentsLoading} onUpdate={setInteraction} />}
@@ -1112,7 +949,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
   const isOwnPost = user?.username === post.authorUsername;
   const [isFollowing, setIsFollowing] = useState(() => {
     if (!user?.following || !authorId) return false;
-    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === authorId);
+    return user.following.includes(authorId);
   });
   const [followPending, setFollowPending] = useState(false);
 
@@ -1158,7 +995,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
   }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
 
   useEffect(() => {
-    if (commentsLoaded) {
+    if (!showComments || commentsLoaded) {
       return;
     }
 
@@ -1172,13 +1009,8 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
 
         setInteraction(
           interactions.syncCounts(post.id, {
-            likes: post.likesCount,
-            dislikes: post.dislikesCount,
-            commentsCount: countComments(comments),
+            commentsCount: interactions.get(post.id).commentsCount,
             comments,
-            shares: post.shareCount,
-            userLiked: post.userLiked,
-            userDisliked: post.userDisliked,
           })
         );
         setCommentsLoaded(true);
@@ -1198,7 +1030,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
     return () => {
       cancelled = true;
     };
-  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
+  }, [commentsLoaded, post.id, showComments]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1292,12 +1124,12 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
   };
 
   return (
-    <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
+    <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(27,33,64,0.08)] dark:border-white/5 dark:bg-[#1c2142] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
       <button
         type="button"
         onClick={() => onOpen(post)}
         className={cn(
-          "relative block w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]",
+          "relative block w-full overflow-hidden bg-slate-100 dark:bg-[#171b38]",
           compact ? "aspect-[18/9]" : "aspect-[21/9]"
         )}
       >
@@ -1308,7 +1140,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
           loading="lazy"
         />
         <div className="absolute bottom-5 left-5">
-          <span className="rounded-full bg-[#2fd587] px-4 py-1.5 text-xs font-bold text-white shadow-sm">
+          <span className="rounded-full bg-[#1f8a66] px-4 py-1.5 text-xs font-bold text-white shadow-sm">
             {post.tags[0] || "Editorial"}
           </span>
         </div>
@@ -1320,7 +1152,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
             type="button"
             onClick={() => {
               if (!post.authorId?.trim()) return;
-              navigate(`/user-detail/${post.authorId}`, {
+              navigate(profilePath({ id: post.authorId, username: post.authorUsername }), {
                 state: {
                   author: {
                     id: post.authorId,
@@ -1335,14 +1167,14 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
           >
             <Avatar className="h-8 w-8 border border-white dark:border-white/10">
               <AvatarImage src={authorImage} alt={authorName} />
-              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#262c50] dark:text-[#eceef5]">
                 {authorName.slice(0, 2).toUpperCase()}
               </AvatarFallback>
             </Avatar>
             <div>
               <p className="text-sm font-bold">{authorName}</p>
-              <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
-                {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
+              <p className="text-xs tracking-[0.24em] text-zinc-400">
+                {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} min read
               </p>
             </div>
           </button>
@@ -1354,7 +1186,7 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
               onClick={handleFollow}
               disabled={followPending}
               className={cn(
-                "h-8 rounded-full px-4 text-[11px] font-bold uppercase tracking-wider",
+                "h-8 rounded-full px-4 text-xs font-bold",
                 !isFollowing && "bg-emerald-600 text-white hover:bg-emerald-700"
               )}
             >
@@ -1364,11 +1196,11 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
         </div>
 
         <button type="button" onClick={() => onOpen(post)} className="text-left">
-          <h2 className={cn("font-heading font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#e1e2eb]", compact ? "text-[2rem]" : "text-[2.2rem]")}>
+          <h2 className={cn("font-heading font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#eceef5]", compact ? "text-[2rem]" : "text-[2.2rem]")}>
             {post.title}
           </h2>
         </button>
-        <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
+        <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c5cadb]">{post.excerpt}</p>
 
         <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-medium text-gray-600 dark:text-gray-300">
           <button
@@ -1406,6 +1238,13 @@ function FeedStandardCard({ post, onOpen, compact = false }: { post: Post; onOpe
             <Share2 size={18} className={interaction.shares > 0 ? "text-purple-600" : ""} />
             <span>{interaction.shares > 0 ? interaction.shares : 0} Shares</span>
           </button>
+
+          <span className="flex items-center gap-1" title="Views">
+            <Eye size={18} aria-hidden="true" />
+            <span>{(post.views ?? 0).toLocaleString()} {post.views === 1 ? "view" : "views"}</span>
+          </span>
+
+          <SaveButton postId={post.id} className="ml-auto" />
         </div>
       </div>
       {showComments && <InlineComments postId={post.id} comments={interaction.comments} loading={commentsLoading} onUpdate={setInteraction} />}
@@ -1420,7 +1259,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
   const isOwnPost = user?.username === post.authorUsername;
   const [isFollowing, setIsFollowing] = useState(() => {
     if (!user?.following || !authorId) return false;
-    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === authorId);
+    return user.following.includes(authorId);
   });
   const [followPending, setFollowPending] = useState(false);
 
@@ -1466,7 +1305,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
   }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
 
   useEffect(() => {
-    if (commentsLoaded) {
+    if (!showComments || commentsLoaded) {
       return;
     }
 
@@ -1480,13 +1319,8 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
 
         setInteraction(
           interactions.syncCounts(post.id, {
-            likes: post.likesCount,
-            dislikes: post.dislikesCount,
-            commentsCount: countComments(comments),
+            commentsCount: interactions.get(post.id).commentsCount,
             comments,
-            shares: post.shareCount,
-            userLiked: post.userLiked,
-            userDisliked: post.userDisliked,
           })
         );
         setCommentsLoaded(true);
@@ -1506,7 +1340,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
     return () => {
       cancelled = true;
     };
-  }, [commentsLoaded, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
+  }, [commentsLoaded, post.id, showComments]);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1600,11 +1434,11 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
   };
 
   return (
-    <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
-      <div className="relative aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]">
+    <article className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_70px_rgba(27,33,64,0.08)] dark:border-white/5 dark:bg-[#1c2142] dark:shadow-[0_24px_70px_rgba(0,0,0,0.24)]">
+      <div className="relative aspect-[21/9] w-full overflow-hidden bg-slate-100 dark:bg-[#171b38]">
         <BlogImage src={post.coverImage} alt={post.title} className="h-full w-full object-cover grayscale transition-all duration-1000 group-hover:grayscale-0" loading="lazy" />
         <div className="absolute inset-0 flex items-end bg-gradient-to-t from-black/40 to-transparent p-6">
-          <span className="rounded-full bg-[#2fd587] px-4 py-1.5 text-xs font-bold text-white">{post.tags[0] || "Feature"}</span>
+          <span className="rounded-full bg-[#1f8a66] px-4 py-1.5 text-xs font-bold text-white">{post.tags[0] || "Feature"}</span>
         </div>
       </div>
       <div className="p-6">
@@ -1613,7 +1447,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
             type="button"
             onClick={() => {
               if (!post.authorId?.trim()) return;
-              navigate(`/user-detail/${post.authorId}`, {
+              navigate(profilePath({ id: post.authorId, username: post.authorUsername }), {
                 state: {
                   author: {
                     id: post.authorId,
@@ -1628,14 +1462,14 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
           >
             <Avatar className="h-8 w-8 border border-white dark:border-white/10">
               <AvatarImage src={authorImage} alt={authorName} />
-              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
+              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#262c50] dark:text-[#eceef5]">
                 {authorName.slice(0, 2).toUpperCase()}
               </AvatarFallback>
             </Avatar>
             <div>
               <p className="text-sm font-bold">{authorName}</p>
-              <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-400">
-                {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} MIN READ
+              <p className="text-xs tracking-[0.24em] text-zinc-400">
+                {Math.max(3, Math.ceil(post.content.split(/\s+/).length / 180))} min read
               </p>
             </div>
           </button>
@@ -1647,7 +1481,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
               onClick={handleFollow}
               disabled={followPending}
               className={cn(
-                "h-8 rounded-full px-4 text-[11px] font-bold uppercase tracking-wider",
+                "h-8 rounded-full px-4 text-xs font-bold",
                 !isFollowing && "bg-emerald-600 text-white hover:bg-emerald-700"
               )}
             >
@@ -1656,9 +1490,9 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
           )}
         </div>
         <button type="button" onClick={() => onOpen(post)} className="text-left">
-          <h2 className="font-heading text-[2.2rem] font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#e1e2eb]">{post.title}</h2>
+          <h2 className="font-heading text-[2.2rem] font-bold leading-tight text-slate-900 transition-colors group-hover:text-primary dark:text-[#eceef5]">{post.title}</h2>
         </button>
-        <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
+        <p className="mt-4 text-base leading-8 text-slate-600 dark:text-[#c5cadb]">{post.excerpt}</p>
         <div className="mt-7 flex flex-wrap items-center gap-6 text-sm font-medium text-gray-600 dark:text-gray-300">
           <button
             type="button"
@@ -1695,6 +1529,13 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
             <Share2 size={18} className={interaction.shares > 0 ? "text-purple-600" : ""} />
             <span>{interaction.shares > 0 ? interaction.shares : 0} Shares</span>
           </button>
+
+          <span className="flex items-center gap-1" title="Views">
+            <Eye size={18} aria-hidden="true" />
+            <span>{(post.views ?? 0).toLocaleString()} {post.views === 1 ? "view" : "views"}</span>
+          </span>
+
+          <SaveButton postId={post.id} className="ml-auto" />
         </div>
       </div>
       {showComments && <InlineComments postId={post.id} comments={interaction.comments} loading={commentsLoading} onUpdate={setInteraction} />}
@@ -1702,133 +1543,7 @@ function FeedVisualCard({ post, onOpen }: { post: Post; onOpen: (post: Post) => 
   );
 }
 
-function TrendingPostItem({ post, onOpen }: { post: Post; onOpen: (post: Post) => void }) {
-  const [interaction, setInteraction] = useState(() => ({
-    likes: post.likesCount ?? 0,
-    dislikes: post.dislikesCount ?? 0,
-    commentsCount: post.commentsCount ?? 0,
-    shares: post.shareCount ?? 0,
-    userLiked: post.userLiked ?? false,
-    userDisliked: post.userDisliked ?? false,
-    comments: [],
-  }));
-  const [reactionPending, setReactionPending] = useState(false);
-  const likesDisplay = interaction.likes;
 
-  useEffect(() => {
-    setInteraction(
-      interactions.syncCounts(post.id, {
-        likes: post.likesCount,
-        dislikes: post.dislikesCount,
-        commentsCount: post.commentsCount,
-        shares: post.shareCount,
-        userLiked: post.userLiked,
-        userDisliked: post.userDisliked,
-      })
-    );
-  }, [post.commentsCount, post.dislikesCount, post.id, post.likesCount, post.shareCount, post.userDisliked, post.userLiked]);
-
-  const handleLike = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (reactionPending) return;
-
-    const previous = interactions.get(post.id);
-    const optimistic = interactions.toggleLike(post.id);
-    setInteraction(optimistic);
-    setReactionPending(true);
-
-    try {
-      await toggleBlogLike(post.id);
-    } catch (error) {
-      interactions.set(post.id, previous);
-      setInteraction(previous);
-      toast.error(error instanceof Error ? error.message : "Failed to update like.");
-    } finally {
-      setReactionPending(false);
-    }
-  };
-
-  return (
-    <div onClick={() => onOpen(post)} className="group flex w-full cursor-pointer gap-4 text-left transition-all hover:scale-[1.02]">
-      <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-2xl border border-zinc-100 dark:border-white/5">
-        <BlogImage src={post.coverImage} alt={post.title} className="h-full w-full object-cover transition-transform group-hover:scale-110" loading="lazy" />
-      </div>
-      <div className="min-w-0 flex-1 space-y-1">
-        <h4 className="line-clamp-2 text-[14px] font-bold leading-tight transition-colors group-hover:text-primary dark:text-[#e1e2eb]">{post.title}</h4>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleLike}
-            className="flex items-center gap-1 text-[10px] font-bold text-zinc-500 transition-colors hover:text-primary dark:text-[#8e9196] dark:hover:text-primary"
-          >
-            <ThumbsUp className={`h-3 w-3 ${interaction.userLiked ? "fill-primary text-primary" : ""}`} />
-            {formatCompactNumber(likesDisplay)}
-          </button>
-          <span className="flex items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-primary">
-            <Sparkles className="h-2.5 w-2.5" />
-            <span>TRENDING</span>
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function AuthorSuggestion({ name, specialty, username }: { name: string; specialty: string; username?: string }) {
-  const navigate = useNavigate();
-  const [isFollowing, setIsFollowing] = useState(false);
-  const [pending, setPending] = useState(false);
-
-  const handleFollow = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (pending || !username) return;
-    
-    setPending(true);
-    try {
-      if (isFollowing) {
-        // We'd need the ID here, for now let's just toggle UI or show error if ID missing
-        toast.error("Unfollow requires user ID");
-      } else {
-        // If we don't have the ID, we might need to fetch the profile first or the backend might support username
-        toast.info("Following...");
-        // await followUser(id);
-        setIsFollowing(true);
-      }
-    } catch {
-      toast.error("Action failed");
-    } finally {
-      setPending(false);
-    }
-  };
-
-  return (
-    <div 
-      onClick={() => username && navigate(`/profile/${username}`)}
-      className="flex cursor-pointer items-center justify-between transition-transform hover:scale-[1.01]"
-    >
-      <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-200 text-xs font-bold text-zinc-700 dark:bg-[#272a31] dark:text-[#e1e2eb]">
-          {name.slice(0, 2).toUpperCase()}
-        </div>
-        <div>
-          <p className="text-sm font-bold">{name}</p>
-          <p className="text-[10px] font-bold uppercase tracking-tighter text-zinc-400">{specialty}</p>
-        </div>
-      </div>
-      <button 
-        type="button" 
-        onClick={handleFollow}
-        disabled={pending}
-        className={cn(
-          "text-xs font-bold hover:underline",
-          isFollowing ? "text-zinc-400" : "text-primary"
-        )}
-      >
-        {isFollowing ? "Following" : "Follow"}
-      </button>
-    </div>
-  );
-}
 
 interface MyPostCardProps {
   post: Post;
@@ -1859,7 +1574,7 @@ const MyPostCard = ({
   const comments = `${getDisplayCommentCount(post)}`;
 
   return (
-    <article className="group flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:bg-slate-50 dark:border-transparent dark:bg-[#1d2026] dark:hover:bg-[#272a31] sm:flex-row">
+    <article className="group flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:bg-slate-50 dark:border-transparent dark:bg-[#1c2142] dark:hover:bg-[#262c50] sm:flex-row">
       <button type="button" onClick={() => onOpen(post)} className="h-32 w-full flex-shrink-0 overflow-hidden rounded-lg sm:w-32">
         <img
           src={post.coverImage}
@@ -1872,11 +1587,11 @@ const MyPostCard = ({
       <div className="flex flex-grow flex-col justify-between py-1">
         <div>
           <div className="mb-1 flex items-start justify-between gap-3">
-            <span className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#4ae183]">{tag}</span>
-            <span className="text-[10px] font-medium text-slate-500 dark:text-[#c4c6cc]">{dateLabel}</span>
+            <span className="text-xs font-bold tracking-[0.28em] text-[#5cc79f]">{tag}</span>
+            <span className="text-[10px] font-medium text-slate-500 dark:text-[#c5cadb]">{dateLabel}</span>
           </div>
           <button type="button" onClick={() => onOpen(post)} className="text-left">
-            <h2 className="font-heading text-xl font-bold leading-tight text-slate-900 transition-colors group-hover:text-[#4ae183] dark:text-[#e1e2eb]">
+            <h2 className="font-heading text-xl font-bold leading-tight text-slate-900 transition-colors group-hover:text-[#5cc79f] dark:text-[#eceef5]">
               {post.title}
             </h2>
           </button>
@@ -1884,19 +1599,19 @@ const MyPostCard = ({
 
         <div className="mt-4 flex items-center gap-6">
           <div className="flex items-center gap-1.5">
-            <Heart className="h-4 w-4 fill-current text-slate-500 dark:text-[#8e9196]" />
-            <span className="text-xs font-medium text-slate-600 dark:text-[#c4c6cc]">{likes}</span>
+            <Heart className="h-4 w-4 fill-current text-slate-500 dark:text-[#a0a6bd]" />
+            <span className="text-xs font-medium text-slate-600 dark:text-[#c5cadb]">{likes}</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <MessageCircle className="h-4 w-4 text-slate-500 dark:text-[#8e9196]" />
-            <span className="text-xs font-medium text-slate-600 dark:text-[#c4c6cc]">{comments}</span>
+            <MessageCircle className="h-4 w-4 text-slate-500 dark:text-[#a0a6bd]" />
+            <span className="text-xs font-medium text-slate-600 dark:text-[#c5cadb]">{comments}</span>
           </div>
           <div className="ml-auto flex items-center gap-2">
             {isDraft && onPublish && (
               <button
                 type="button"
                 onClick={onPublish}
-                className="flex items-center gap-2 rounded-full bg-emerald-500/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-emerald-500 transition-all hover:bg-emerald-500 hover:text-white dark:bg-emerald-500/20 dark:hover:bg-emerald-500 dark:hover:text-emerald-950"
+                className="flex items-center gap-2 rounded-full bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-500 transition-all hover:bg-emerald-500 hover:text-white dark:bg-emerald-500/20 dark:hover:bg-emerald-500 dark:hover:text-emerald-950"
               >
                 <Send className="h-3.5 w-3.5" />
                 Publish
@@ -1904,11 +1619,11 @@ const MyPostCard = ({
             )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button type="button" className="rounded-full p-1 text-slate-500 transition-colors hover:text-slate-900 dark:text-[#8e9196] dark:hover:text-[#e1e2eb]">
+                <button type="button" className="rounded-full p-1 text-slate-500 transition-colors hover:text-slate-900 dark:text-[#a0a6bd] dark:hover:text-[#eceef5]">
                   <Ellipsis className="h-5 w-5" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40 rounded-xl border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-[#191c22] dark:text-[#e1e2eb]">
+              <DropdownMenuContent align="end" className="w-40 rounded-xl border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-[#171b38] dark:text-[#eceef5]">
                 <DropdownMenuItem onClick={() => onOpen(post)} className="rounded-lg text-xs focus:bg-slate-100 dark:focus:bg-white/10">
                   Open
                 </DropdownMenuItem>

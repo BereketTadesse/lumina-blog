@@ -2,6 +2,40 @@
     "framework": "vite",
     "rewrites": [
         {
+            "source": "/sitemap.xml",
+            "destination": "https://weg-blog.onrender.com/sitemap.xml"
+        },
+        {
+            "source": "/rss.xml",
+            "destination": "https://weg-blog.onrender.com/rss.xml"
+        },
+        {
+            "source": "/rss/:path*",
+            "destination": "https://weg-blog.onrender.com/rss/:path*"
+        },
+        {
+            "source": "/post/:slug",
+            "has": [
+                {
+                    "type": "header",
+                    "key": "user-agent",
+                    "value": "(?i).*(telegrambot|whatsapp|twitterbot|facebookexternalhit|facebot|linkedinbot|slackbot|discordbot|pinterest|redditbot|skypeuripreview|vkshare|embedly|viber|snapchat).*"
+                }
+            ],
+            "destination": "https://weg-blog.onrender.com/share/post/:slug"
+        },
+        {
+            "source": "/@:username",
+            "has": [
+                {
+                    "type": "header",
+                    "key": "user-agent",
+                    "value": "(?i).*(telegrambot|whatsapp|twitterbot|facebookexternalhit|facebot|linkedinbot|slackbot|discordbot|pinterest|redditbot|skypeuripreview|vkshare|embedly|viber|snapchat).*"
+                }
+            ],
+            "destination": "https://weg-blog.onrender.com/share/profile/:username"
+        },
+        {
             "source": "/(.*)",
             "destination": "/index.html"
         }

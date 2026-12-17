@@ -19,8 +19,8 @@ const OnboardingStep2 = () => {
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar />
-      <div className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md animate-fade-in">
+      <div className="auth-stage flex flex-1 items-center justify-center px-4 py-12 md:py-20">
+        <div className="auth-card w-full max-w-md">
           <OnboardingProgress currentStep={2} totalSteps={3} />
           <div className="mt-8 text-center">
             <h1 className="font-heading text-2xl font-bold">Write a short bio</h1>

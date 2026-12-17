@@ -1,9 +1,8 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { storage } from "@/lib/storage";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import {
   Dialog,
@@ -12,15 +11,34 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { CalendarDays, Clock3, Code2, ImagePlus, Link2, List, ListOrdered, Plus, Quote, Type, X } from "lucide-react";
+import { CalendarDays, Clock3, ImagePlus, Plus, Type, X } from "lucide-react";
+import { createBlogPost } from "@/lib/posts-api";
+import { getErrorMessage } from "@/lib/api/client";
+import { countWords, readingMinutes, toPlainExcerpt } from "@/lib/markdown";
+import { MarkdownEditor, type EditorMode } from "@/components/editor/MarkdownEditor";
+import { draftKey, readDraft, useDraftAutosave } from "@/hooks/use-draft-autosave";
+import { AutosaveIndicator } from "@/components/editor/AutosaveIndicator";
+import { TagInput } from "@/components/editor/TagInput";
+import { SummaryField } from "@/components/editor/SummaryField";
+import { uploadPostImage } from "@/lib/tags-api";
 
 interface Props {
   onCreated: () => void;
   trigger?: ReactNode;
 }
 
-const API_URL = "https://weg-blog.onrender.com/api/posts/createBlog";
 const CATEGORIES = ["Technology", "Lifestyle", "Business", "Coding", "Other"] as const;
+type Category = (typeof CATEGORIES)[number];
+
+interface NewPostDraft {
+  title: string;
+  content: string;
+  category: Category;
+  tags?: string[];
+  summary?: string;
+}
+
+const isEmptyDraft = (d: NewPostDraft) => !d.title.trim() && !d.content.trim();
 
 type ApiBlog = {
   _id?: string;
@@ -94,25 +112,76 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("Technology");
+  const [category, setCategory] = useState<Category>("Technology");
+  const [tags, setTags] = useState<string[]>([]);
+  const [summary, setSummary] = useState("");
   const [featuredImage, setFeaturedImage] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [editorMode, setEditorMode] = useState<EditorMode>("write");
   const todayLabel = new Date().toLocaleDateString("en-US", {
     month: "long",
     day: "numeric",
     year: "numeric",
   });
-  const estimatedWordCount = content
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean).length;
-  const estimatedReadTime = Math.max(1, Math.ceil(estimatedWordCount / 180));
+  const estimatedWordCount = countWords(content);
+  const estimatedReadTime = readingMinutes(content);
+
+  // Autosave: the draft lives in localStorage until it's published or saved to the server.
+  const storageKey = draftKey(storage.getUser()?.id);
+  const autosave = useDraftAutosave<NewPostDraft>(
+    storageKey,
+    { title, content, category, tags, summary },
+    { enabled: open, isEmpty: isEmptyDraft },
+  );
+
+  // Opening the composer with an empty form brings back any unsaved draft.
+  const restoredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open || restoredFor.current === storageKey) return;
+    restoredFor.current = storageKey;
+    if (title.trim() || content.trim()) return;
+
+    const saved = readDraft<NewPostDraft>(storageKey);
+    if (!saved || isEmptyDraft(saved.data)) return;
+
+    setTitle(saved.data.title ?? "");
+    setContent(saved.data.content ?? "");
+    if (CATEGORIES.includes(saved.data.category)) setCategory(saved.data.category);
+    if (Array.isArray(saved.data.tags)) setTags(saved.data.tags);
+    if (typeof saved.data.summary === "string") setSummary(saved.data.summary);
+
+    toast.success("Restored your unsaved draft", {
+      description: `Last saved ${saved.savedAt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. Add the header image again before publishing.`,
+      action: {
+        label: "Discard",
+        onClick: () => {
+          autosave.clear();
+          resetForm();
+        },
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, storageKey]);
+
+  // Warn before leaving the page while the draft hasn't been written yet.
+  const { status: autosaveStatus, flush: flushDraft } = autosave;
+  useEffect(() => {
+    if (autosaveStatus !== "pending") return;
+    const warn = (e: BeforeUnloadEvent) => {
+      flushDraft();
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [autosaveStatus, flushDraft]);
 
   const resetForm = () => {
     setTitle("");
     setContent("");
     setCategory("Technology");
+    setTags([]);
+    setSummary("");
     setFeaturedImage(null);
     setCoverPreview("");
   };
@@ -146,32 +215,14 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
       formData.append("content", content.trim());
       formData.append("category", category);
       formData.append("status", status);
+      if (tags.length) formData.append("tags", JSON.stringify(tags));
+      if (summary.trim()) formData.append("summary", summary.trim());
 
       if (featuredImage) {
         formData.append("featuredImage", featuredImage);
       }
 
-      const res = await fetch(API_URL, {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-
-      const rawText = await res.text();
-      let data: Record<string, unknown> = {};
-
-      if (rawText) {
-        try {
-          data = JSON.parse(rawText) as Record<string, unknown>;
-        } catch {
-          data = { message: rawText };
-        }
-      }
-
-      if (!res.ok) {
-        throw new Error(data.message || `Failed to ${status === "published" ? "publish" : "save"} blog.`);
-      }
-
+      const data = await createBlogPost(formData);
       const blog = extractBlog(data);
       const user = storage.getUser();
       const coverImage =
@@ -188,9 +239,11 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
         id: blog?._id || blog?.id || crypto.randomUUID(),
         title: blog?.title || title.trim(),
         content: blog?.content || content.trim(),
-        excerpt: (blog?.content || content.trim()).slice(0, 120) + "...",
+        excerpt: toPlainExcerpt(blog?.content || content.trim()),
         coverImage,
-        tags: [blog?.category || category],
+        tags: tags.length ? tags : [blog?.category || category],
+        topics: tags,
+        category: blog?.category || category,
         authorUsername: (
           blog?.author?.username ||
           blog?.user?.username ||
@@ -201,11 +254,12 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
       });
 
       toast.success(status === "published" ? "Blog published successfully." : "Draft saved successfully.");
+      autosave.clear();
       resetForm();
       setOpen(false);
       onCreated();
     } catch (err) {
-      const message = err instanceof Error ? err.message : `Something went wrong while ${status === "published" ? "publishing" : "saving draft"}.`;
+      const message = getErrorMessage(err, `Failed to ${status === "published" ? "publish" : "save"} blog.`);
       toast.error(message);
     } finally {
       setSubmitting(false);
@@ -226,7 +280,7 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
           </div>
         )}
       </DialogTrigger>
-      <DialogContent className="h-[100dvh] max-h-[100dvh] w-screen max-w-none overflow-hidden border-none bg-[#f6f7fb] p-0 text-slate-900 sm:rounded-none dark:bg-[#10131a] dark:text-[#e1e2eb]">
+      <DialogContent className="h-[100dvh] max-h-[100dvh] w-screen max-w-none overflow-hidden border-none bg-[#f5f6f8] p-0 text-slate-900 sm:rounded-none dark:bg-[#121630] dark:text-[#eceef5]">
         <DialogTitle className="sr-only">New Post</DialogTitle>
 
         <form onSubmit={(e) => handleSubmit(e, "published")} className="flex h-full min-h-0 flex-col">
@@ -248,64 +302,73 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
             </div>
 
             <div className="flex items-center gap-3">
+              <AutosaveIndicator status={autosave.status} savedAt={autosave.savedAt} className="hidden md:flex xl:hidden" />
               <ThemeToggle />
               <button
                 type="button"
                 disabled={submitting}
                 onClick={(e) => handleSubmit(e, "draft")}
-                className="px-3 py-2 text-xs font-medium uppercase tracking-[0.24em] text-slate-500 transition-colors duration-200 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-400 sm:px-5 sm:text-sm disabled:opacity-50"
+                className="px-3 py-2 text-xs font-medium tracking-[0.24em] text-slate-500 transition-colors duration-200 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-400 sm:px-5 sm:text-sm disabled:opacity-50"
               >
                 {submitting ? "Saving..." : "Save Draft"}
               </button>
               <Button
                 type="submit"
                 disabled={submitting}
-                className="rounded-xl bg-gradient-to-br from-[#4ae183] to-[#00974e] px-4 font-bold text-[#003919] shadow-lg shadow-[#4ae183]/20 transition-transform duration-200 hover:opacity-95 active:scale-95 sm:px-6"
+                className="rounded-xl bg-gradient-to-br from-[#5cc79f] to-[#0f6b4f] px-4 font-bold text-[#06382a] shadow-lg shadow-[#5cc79f]/20 transition-transform duration-200 hover:opacity-95 active:scale-95 sm:px-6"
               >
                 {submitting ? "Publishing..." : "Publish"}
               </Button>
             </div>
           </header>
 
-          <main className="no-scrollbar mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-6 pb-40 pt-28">
-            <div className="mb-12">
+          <main
+            className={cn(
+              "no-scrollbar mx-auto min-h-0 w-full flex-1 overflow-y-auto px-6 pb-40 pt-28 transition-[max-width] duration-300",
+              editorMode === "split" ? "max-w-7xl" : "max-w-3xl"
+            )}
+          >
+            <div className={cn("mb-12", editorMode === "split" && "mx-auto max-w-3xl")}>
               <Input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Title of your piece..."
                 required
-                className="h-auto border-none bg-transparent px-0 text-5xl font-heading font-semibold leading-tight text-[#e1e2eb] placeholder:text-[#32353c] shadow-none focus-visible:ring-0 md:text-6xl"
+                className="h-auto border-none bg-transparent px-0 text-5xl font-heading font-semibold leading-tight text-slate-900 placeholder:text-slate-300 shadow-none focus-visible:ring-0 dark:text-[#eceef5] dark:placeholder:text-[#343b64] md:text-6xl"
               />
 
               <div className="mt-8 flex flex-wrap items-center gap-3 sm:gap-4">
-                <div className="flex items-center gap-2 rounded-full bg-[#1d2026] px-3 py-1 text-xs uppercase tracking-tight text-[#c4c6cc]">
+                <div className="flex items-center gap-2 rounded-full bg-slate-200/70 px-3 py-1 text-xs text-slate-600 dark:bg-[#1c2142] dark:text-[#c5cadb]">
                   <CalendarDays className="h-[14px] w-[14px]" />
                   <span>{todayLabel}</span>
                 </div>
-                <div className="flex items-center gap-2 rounded-full bg-[#1d2026] px-3 py-1 text-xs uppercase tracking-tight text-[#c4c6cc]">
+                <div className="flex items-center gap-2 rounded-full bg-slate-200/70 px-3 py-1 text-xs text-slate-600 dark:bg-[#1c2142] dark:text-[#c5cadb]">
                   <Clock3 className="h-[14px] w-[14px]" />
                   <span>{estimatedReadTime} Min Read</span>
                 </div>
-                <div className="flex items-center gap-2 rounded-full border border-[#bbc6e2]/10 bg-[#3e4960]/20 px-3 py-1 text-xs uppercase tracking-tight text-[#bbc6e2]">
+                <div className="flex items-center gap-2 rounded-full border border-slate-300/60 bg-slate-200/40 px-3 py-1 text-xs text-slate-600 dark:border-[#c5cadb]/10 dark:bg-[#343b64]/20 dark:text-[#c5cadb]">
                   <Type className="h-[14px] w-[14px]" />
                   <select
                     value={category}
-                    onChange={(e) => setCategory(e.target.value as (typeof CATEGORIES)[number])}
-                    className="border-none bg-transparent pr-2 text-xs uppercase tracking-tight text-[#bbc6e2] focus:outline-none focus:ring-0"
+                    onChange={(e) => setCategory(e.target.value as Category)}
+                    className="border-none bg-transparent pr-2 text-xs text-slate-600 focus:outline-none focus:ring-0 dark:text-[#c5cadb]"
                   >
                     {CATEGORIES.map((item) => (
-                      <option key={item} value={item} className="bg-[#10131a] text-[#e1e2eb]">
+                      <option key={item} value={item} className="bg-white text-slate-900 dark:bg-[#121630] dark:text-[#eceef5]">
                         {item}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
+
+              <TagInput variant="page" value={tags} onChange={setTags} className="mt-4" />
+              <SummaryField variant="page" value={summary} onChange={setSummary} className="mt-4" />
             </div>
 
             <label
               className={cn(
-                "group relative mb-12 block aspect-[21/9] w-full cursor-pointer overflow-hidden rounded-2xl bg-[#191c22] ring-1 ring-transparent transition-all hover:ring-[#4ae183]/20",
+                "group relative mx-auto mb-12 block aspect-[21/9] w-full max-w-3xl cursor-pointer overflow-hidden rounded-2xl bg-[#171b38] ring-1 ring-transparent transition-all hover:ring-[#5cc79f]/20",
                 coverPreview ? "" : "border border-dashed border-white/10"
               )}
             >
@@ -316,12 +379,12 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
                   className="h-full w-full object-cover opacity-70 transition-transform duration-700 group-hover:scale-105"
                 />
               ) : (
-                <div className="h-full w-full bg-[radial-gradient(circle_at_top,rgba(74,225,131,0.12),transparent_35%),linear-gradient(180deg,#1d2026_0%,#191c22_100%)]" />
+                <div className="h-full w-full bg-[radial-gradient(circle_at_top,rgba(92,199,159,0.12),transparent_35%),linear-gradient(180deg,#1c2142_0%,#171b38_100%)]" />
               )}
 
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-[#c4c6cc]">
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-[#c5cadb]">
                 <ImagePlus className="mb-2 h-10 w-10" />
-                <span className="text-xs uppercase tracking-[0.24em]">
+                <span className="text-xs tracking-[0.24em]">
                   {coverPreview ? "Change Header Image" : "Upload Header Image"}
                 </span>
               </div>
@@ -329,68 +392,29 @@ export const CreatePostModal = ({ onCreated, trigger }: Props) => {
               <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
             </label>
 
-            <div className="max-w-none">
-              <Textarea
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Tell your story..."
-                required
-                className="min-h-[500px] resize-none border-none bg-transparent px-0 text-xl leading-relaxed text-[#c4c6cc] placeholder:text-[#32353c] shadow-none focus-visible:ring-0"
-              />
-            </div>
+            <MarkdownEditor
+              variant="page"
+              value={content}
+              onChange={setContent}
+              allowSplit
+              onModeChange={setEditorMode}
+              onUploadImage={uploadPostImage}
+              placeholder="Tell your story... Markdown works: ## headings, **bold**, - lists, [links](https://), ```code```"
+            />
           </main>
 
-          <div className="pointer-events-none fixed bottom-10 left-1/2 z-50 hidden -translate-x-1/2 lg:block">
-            <div className="pointer-events-auto flex items-center rounded-2xl border border-white/5 bg-slate-950/80 p-2 shadow-2xl shadow-black/50 backdrop-blur-2xl">
-              <div className="mr-2 flex items-center space-x-1 border-r border-white/10 px-2">
-                <ToolbarButton icon={<Type className="h-4 w-4" />} />
-                <ToolbarButton icon={<Quote className="h-4 w-4" />} />
-                <ToolbarButton icon={<Type className="h-4 w-4 italic" />} />
-              </div>
-              <div className="mr-2 flex items-center space-x-1 border-r border-white/10 px-2">
-                <ToolbarButton icon={<List className="h-4 w-4" />} />
-                <ToolbarButton icon={<ListOrdered className="h-4 w-4" />} />
-              </div>
-              <div className="flex items-center space-x-1 px-2">
-                <ToolbarButton icon={<Link2 className="h-4 w-4" />} />
-                <ToolbarButton icon={<ImagePlus className="h-4 w-4" />} />
-                <ToolbarButton icon={<Code2 className="h-4 w-4" />} />
-              </div>
-              <div className="ml-2 border-l border-white/10 pl-4">
-                <button
-                  type="button"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 transition-all hover:bg-emerald-500/20 active:scale-90"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="fixed bottom-10 right-10 hidden flex-col items-end gap-1 lg:flex">
-            <span className="text-[10px] uppercase tracking-[0.24em] text-[#32353c]">Word Count</span>
-            <span className="font-heading text-xl font-bold italic text-emerald-400/60">
+          <div className="fixed bottom-10 right-10 hidden flex-col items-end gap-1 xl:flex">
+            <span className="text-xs tracking-[0.24em] text-slate-400 dark:text-[#343b64]">Word Count</span>
+            <span className="font-heading text-xl font-bold italic text-emerald-600/70 dark:text-emerald-400/60">
               {estimatedWordCount.toLocaleString()} words
             </span>
           </div>
 
-          <div className="fixed bottom-10 left-10 hidden items-center gap-3 lg:flex">
-            <div className="h-2 w-2 rounded-full bg-[#4ae183] shadow-sm shadow-[#4ae183]/50" />
-            <span className="text-[10px] uppercase tracking-[0.24em] text-[#32353c]">Autosaved at {new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+          <div className="fixed bottom-10 left-10 hidden xl:flex">
+            <AutosaveIndicator status={autosave.status} savedAt={autosave.savedAt} />
           </div>
         </form>
       </DialogContent>
     </Dialog>
   );
 };
-
-function ToolbarButton({ icon }: { icon: ReactNode }) {
-  return (
-    <button
-      type="button"
-      className="flex h-10 w-10 items-center justify-center rounded-xl text-[#c4c6cc] transition-all hover:bg-white/10 hover:text-emerald-400 active:scale-90"
-    >
-      {icon}
-    </button>
-  );
-}

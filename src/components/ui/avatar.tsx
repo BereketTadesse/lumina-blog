@@ -1,6 +1,10 @@
 import * as React from "react";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
 import { cn } from "@/lib/utils";
+import { optimizedImageUrl } from "@/lib/images";
+
+// Avatars display at 36-128px; 256px stays sharp on high-density screens.
+const AVATAR_WIDTH = 256;
 
 /** Drop bare filenames / relative paths – only accept absolute http(s) URLs */
 const sanitizeImageUrl = (src?: string): string | undefined => {
@@ -47,7 +51,9 @@ const AvatarImage = React.forwardRef<
   return (
     <img
       ref={ref}
-      src={sanitized}
+      src={optimizedImageUrl(sanitized, AVATAR_WIDTH)}
+      loading="lazy"
+      decoding="async"
       crossOrigin="anonymous"
       className={cn("aspect-square h-full w-full", className)}
       onError={(event) => {

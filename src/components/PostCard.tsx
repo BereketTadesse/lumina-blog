@@ -1,6 +1,8 @@
+import { toPlainExcerpt } from "@/lib/markdown";
 import { useEffect, useState } from "react";
 import { Post, storage } from "@/lib/storage";
 import { useNavigate } from "react-router-dom";
+import { useRequireAuth } from "@/hooks/use-require-auth";
 import {
   INTERACTIONS_UPDATED_EVENT,
   interactions,
@@ -28,13 +30,15 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { CommentItem } from "@/components/CommentItem";
 import { BlogImage } from "@/components/BlogImage";
 import { toast } from "sonner";
-import { cn, createPostShareUrl } from "@/lib/utils";
+import { cn, createPostShareUrl, postPath, profilePath } from "@/lib/utils";
 import {
   createBlogComment,
   createBlogCommentReply,
   deleteBlogComment,
   extractCreatedComment,
   fetchCommentsByPost,
+  incrementBlogShare,
+  toggleBlogDislike,
   toggleBlogLike,
   unfollowUser,
   updateBlogComment,
@@ -43,15 +47,13 @@ import {
 
 interface PostCardProps {
   post: Post;
-  onReadMore: (post: Post) => void;
+  /** Defaults to opening the post's own page. */
+  onReadMore?: (post: Post) => void;
   canManage?: boolean;
   onEdit?: (post: Post) => void;
   onDelete?: (post: Post) => void;
   deleting?: boolean;
 }
-
-const countComments = (comments: PostInteractions["comments"]): number =>
-  comments.reduce((total, comment) => total + 1 + countComments(comment.replies ?? []), 0);
 
 export const PostCard = ({
   post,
@@ -62,11 +64,14 @@ export const PostCard = ({
   deleting = false,
 }: PostCardProps) => {
   const navigate = useNavigate();
+  const requireAuth = useRequireAuth();
+  const handleReadMore = () =>
+    onReadMore ? onReadMore(post) : navigate(postPath(post));
   const user = storage.getUser();
   const isOwnPost = user?.username === post.authorUsername;
   const [isFollowing, setIsFollowing] = useState(() => {
     if (!user?.following || !post.authorId) return false;
-    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === post.authorId);
+    return user.following.includes(post.authorId);
   });
   const [followPending, setFollowPending] = useState(false);
 
@@ -118,7 +123,7 @@ export const PostCard = ({
   }, [post.id]);
 
   useEffect(() => {
-    if (commentsLoaded) {
+    if (!showComments || commentsLoaded) {
       return;
     }
 
@@ -132,9 +137,7 @@ export const PostCard = ({
         if (cancelled) return;
 
         const nextData = interactions.syncCounts(post.id, {
-          likes: post.likesCount,
-          dislikes: post.dislikesCount,
-          commentsCount: countComments(comments),
+          commentsCount: interactions.get(post.id).commentsCount,
           comments,
         });
 
@@ -156,7 +159,7 @@ export const PostCard = ({
     return () => {
       cancelled = true;
     };
-  }, [commentsLoaded, post.commentsCount, post.dislikesCount, post.id, post.likesCount]);
+  }, [commentsLoaded, post.id, showComments]);
 
   const date = new Date(post.createdAt).toLocaleDateString("en-US", {
     month: "short",
@@ -166,6 +169,7 @@ export const PostCard = ({
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!requireAuth("like this post")) return;
     if (reactionPending) return;
 
     const previous = interactions.get(post.id);
@@ -186,6 +190,7 @@ export const PostCard = ({
 
   const handleDislike = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!requireAuth("react to this post")) return;
     if (reactionPending) return;
 
     const previous = interactions.get(post.id);
@@ -220,6 +225,8 @@ export const PostCard = ({
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied to clipboard!");
+      // Share counts are recorded for signed-in readers only.
+      if (!storage.getIsLoggedIn()) return;
       const optimistic = interactions.incrementShares(post.id);
       setData(optimistic);
       if (post.id && !post.id.startsWith("remote-post-")) {
@@ -235,8 +242,9 @@ export const PostCard = ({
 
   const handleFollow = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!requireAuth(`follow ${authorName}`)) return;
     if (followPending || !post.authorId) return;
-    
+
     setFollowPending(true);
     try {
       if (isFollowing) {
@@ -257,6 +265,7 @@ export const PostCard = ({
 
   const handleComment = async () => {
     if (!commentText.trim()) return;
+    if (!requireAuth("join the conversation")) return;
     if (commentPending) return;
 
     const user = storage.getUser();
@@ -281,6 +290,7 @@ export const PostCard = ({
 
   const handleCommentReply = async (parentCommentId: string, text: string) => {
     if (!text.trim()) return;
+    if (!requireAuth("reply to comments")) return;
     if (commentPending) return;
 
     const user = storage.getUser();
@@ -357,13 +367,13 @@ export const PostCard = ({
   const currentAvatar = currentUserProfile?.profileImage || undefined;
 
   return (
-    <article className="group overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-white/8 dark:bg-white/[0.045] dark:shadow-[0_24px_60px_rgba(0,0,0,0.34)]">
-      <div className="flex items-center gap-3 px-6 pb-4 pt-6">
+    <article className="group overflow-hidden rounded-2xl border border-border bg-card shadow-card transition-shadow hover:shadow-md">
+      <div className="flex items-center gap-3 px-5 pb-4 pt-5 sm:px-6">
         <button 
           type="button"
           onClick={() => {
             if (!post.authorId?.trim()) return;
-            navigate(`/user-detail/${post.authorId}`, {
+            navigate(profilePath({ id: post.authorId, username: post.authorUsername }), {
               state: {
                 author: {
                   id: post.authorId,
@@ -383,7 +393,7 @@ export const PostCard = ({
             </AvatarFallback>
           </Avatar>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-card-foreground">{authorName}</p>
+            <p className="truncate text-[0.95rem] font-semibold text-card-foreground">{authorName}</p>
             <p className="flex items-center gap-1 text-xs text-muted-foreground">
               <Calendar className="h-3 w-3" />
               {date}
@@ -435,7 +445,7 @@ export const PostCard = ({
 
       <div className="relative w-full bg-muted">
         <div className="absolute left-5 top-5 z-10">
-          <span className="rounded border border-primary/20 bg-accent px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-accent-foreground">
+          <span className="rounded-md bg-card/95 px-2.5 py-1 text-xs font-semibold text-foreground shadow-sm backdrop-blur">
             #{post.tags?.[0] || "Programming"}
           </span>
         </div>
@@ -443,13 +453,13 @@ export const PostCard = ({
           src={post.coverImage}
           alt="Post cover"
           className="h-auto max-h-[400px] w-full object-cover"
-          onClick={() => onReadMore(post)}
+          onClick={handleReadMore}
         />
         <div className="absolute bottom-5 left-5 flex flex-wrap gap-2">
           <Button
             size="sm"
-            onClick={() => onReadMore(post)}
-            className="h-8 border-none bg-accent text-[11px] font-bold text-accent-foreground hover:bg-accent/90"
+            onClick={handleReadMore}
+            className="h-8 rounded-md border-none bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
           >
             <BookOpen className="mr-1.5 h-3 w-3" />
             See more
@@ -457,42 +467,42 @@ export const PostCard = ({
           <Button
             variant="secondary"
             size="sm"
-            className="h-8 border-none bg-background/85 text-[11px] font-bold text-foreground backdrop-blur-sm hover:bg-background"
+            className="h-8 rounded-md border-none bg-card/95 px-3 text-xs font-semibold text-foreground backdrop-blur-sm hover:bg-card"
           >
             <Bookmark className="mr-1.5 h-3 w-3" />
-            Save (for later)
+            Save for later
           </Button>
           <Button
             variant="secondary"
             size="sm"
-            className="h-8 border-none bg-foreground/80 text-[11px] font-bold text-background backdrop-blur-sm hover:bg-foreground"
+            className="h-8 rounded-md border-none bg-ink/85 px-3 text-xs font-semibold text-white backdrop-blur-sm hover:bg-ink"
           >
             <Plus className="mr-1.5 h-3 w-3" />
-            Add to Listening Queue
+            Listen later
           </Button>
         </div>
       </div>
 
-      <div className="space-y-3 px-6 py-6">
+      <div className="space-y-3 px-5 py-6 sm:px-6">
         <h3
-          onClick={() => onReadMore(post)}
-          className="cursor-pointer font-heading text-2xl font-bold leading-tight text-card-foreground transition-colors hover:text-primary"
+          onClick={handleReadMore}
+          className="cursor-pointer font-heading text-2xl font-bold leading-tight tracking-tight text-card-foreground text-balance hover:underline hover:decoration-primary hover:decoration-2 hover:underline-offset-4"
         >
           {post.title}
         </h3>
-        <p className="line-clamp-3 text-[13px] leading-relaxed text-foreground/80">
-          {post.content}
+        <p className="line-clamp-3 font-serif text-base leading-relaxed text-foreground/80">
+          {toPlainExcerpt(post.content, 400)}
         </p>
         <Button
           variant="link"
           className="h-auto px-0 text-sm font-semibold text-primary"
-          onClick={() => onReadMore(post)}
+          onClick={handleReadMore}
         >
-          See more
+          Read the full post
         </Button>
       </div>
 
-      <div className="flex items-center justify-between border-t border-border/70 px-6 py-4 dark:border-white/8">
+      <div className="flex items-center justify-between border-t border-border px-5 py-3.5 sm:px-6">
         <div className="flex items-center gap-6">
           <button
             onClick={handleLike}
@@ -542,7 +552,7 @@ export const PostCard = ({
       </div>
 
       {showComments && (
-        <div className="space-y-3 border-t border-border/70 bg-muted/30 px-6 py-4 dark:border-white/8 dark:bg-white/[0.03]">
+        <div className="space-y-3 border-t border-border bg-secondary/50 px-5 py-4 sm:px-6">
           {data.comments.length > 0 && (
             <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
               {data.comments.map((c) => (
@@ -565,7 +575,7 @@ export const PostCard = ({
             <p className="text-sm text-muted-foreground">Loading comments...</p>
           )}
 
-          <div className="rounded-[24px] border border-border/70 bg-background/95 p-2 shadow-sm">
+          <div className="rounded-xl border border-border bg-card p-2">
             <div className="flex items-center gap-2">
               <Avatar className="h-9 w-9 border border-border/60">
                 <AvatarImage src={currentAvatar} alt={currentDisplayName} />

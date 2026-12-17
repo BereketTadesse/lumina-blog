@@ -156,13 +156,51 @@ export interface FollowUpdatedDetail {
   isFollowing: boolean;
 }
 
+// localStorage is read once into memory; writes are batched. Parsing and
+// re-serialising the whole store on every call made the UI stutter.
+const PERSIST_DELAY_MS = 300;
+let cache: Record<string, PostInteractions> | null = null;
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
 function getAll(): Record<string, PostInteractions> {
-  const raw = localStorage.getItem(KEY);
-  return raw ? JSON.parse(raw) : {};
+  if (!cache) {
+    try {
+      const raw = localStorage.getItem(KEY);
+      cache = raw ? (JSON.parse(raw) as Record<string, PostInteractions>) : {};
+    } catch {
+      cache = {};
+    }
+  }
+  return cache;
+}
+
+function persistNow() {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (cache) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(cache));
+    } catch {
+      // Storage full or unavailable: the in-memory copy still works for this session.
+    }
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", persistNow);
+  // Another tab changed the store: re-read it next time.
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY) cache = null;
+  });
 }
 
 function save(data: Record<string, PostInteractions>, postId?: string) {
-  localStorage.setItem(KEY, JSON.stringify(data));
+  cache = data;
+  if (!persistTimer) {
+    persistTimer = setTimeout(persistNow, PERSIST_DELAY_MS);
+  }
   if (typeof window !== "undefined") {
     window.dispatchEvent(
       new CustomEvent<InteractionsUpdatedDetail>(INTERACTIONS_UPDATED_EVENT, {
@@ -173,13 +211,8 @@ function save(data: Record<string, PostInteractions>, postId?: string) {
 }
 
 function ensure(postId: string): PostInteractions {
-  const all = getAll();
-  if (!all[postId]) {
-    all[postId] = createEmptyPostInteractions();
-    save(all, postId);
-  }
-
-  const existing = all[postId];
+  // Read-only: this runs during render, so it must not save or dispatch events.
+  const existing = getAll()[postId] ?? createEmptyPostInteractions();
   const comments = normalizeComments(Array.isArray(existing.comments) ? existing.comments : []);
 
   return {
@@ -212,9 +245,13 @@ export const interactions = {
   ): PostInteractions {
     const all = getAll();
     const existing = all[postId] ?? createEmptyPostInteractions();
-    const nextComments = normalizeComments(counts.comments ?? existing.comments);
+    const nextComments = counts.comments
+      ? normalizeComments(counts.comments)
+      : Array.isArray(existing.comments)
+        ? existing.comments
+        : [];
 
-    const next = {
+    const next: PostInteractions = {
       ...existing,
       likes: counts.likes ?? existing.likes,
       dislikes: counts.dislikes ?? existing.dislikes,
@@ -225,9 +262,33 @@ export const interactions = {
       comments: nextComments,
     };
 
+    const unchanged =
+      postId in all &&
+      next.comments === existing.comments &&
+      next.likes === existing.likes &&
+      next.dislikes === existing.dislikes &&
+      next.shares === existing.shares &&
+      next.userLiked === existing.userLiked &&
+      next.userDisliked === existing.userDisliked &&
+      next.commentsCount === existing.commentsCount;
+
+    if (unchanged) {
+      return existing;
+    }
+
     all[postId] = next;
     save(all, postId);
     return next;
+  },
+
+  /** Forget everything, e.g. on logout (userLiked etc. belong to the old user). */
+  clear() {
+    cache = {};
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    localStorage.removeItem(KEY);
   },
 
   set(postId: string, data: PostInteractions): PostInteractions {
@@ -239,7 +300,7 @@ export const interactions = {
 
   toggleLike(postId: string): PostInteractions {
     const all = getAll();
-    const p = all[postId] ?? createEmptyPostInteractions();
+    const p = { ...(all[postId] ?? createEmptyPostInteractions()) };
     if (p.userLiked) {
       p.likes--;
       p.userLiked = false;
@@ -258,7 +319,7 @@ export const interactions = {
 
   toggleDislike(postId: string): PostInteractions {
     const all = getAll();
-    const p = all[postId] ?? createEmptyPostInteractions();
+    const p = { ...(all[postId] ?? createEmptyPostInteractions()) };
     if (p.userDisliked) {
       p.dislikes--;
       p.userDisliked = false;
@@ -277,7 +338,7 @@ export const interactions = {
 
   addComment(postId: string, author: string, text: string, authorUsername?: string, parentId?: string, authorId?: string, commentId?: string): PostInteractions {
     const all = getAll();
-    const p = all[postId] ?? createEmptyPostInteractions();
+    const p = { ...(all[postId] ?? createEmptyPostInteractions()) };
     const nextComment = createComment({ id: commentId, author, authorUsername, authorId, text, parentId });
 
     if (parentId) {
@@ -295,7 +356,7 @@ export const interactions = {
 
   updateComment(postId: string, commentId: string, text: string): PostInteractions {
     const all = getAll();
-    const p = all[postId] ?? createEmptyPostInteractions();
+    const p = { ...(all[postId] ?? createEmptyPostInteractions()) };
     const [nextComments] = updateCommentTree(p.comments, commentId, text);
     p.comments = nextComments;
     p.commentsCount = countComments(nextComments);
@@ -306,7 +367,7 @@ export const interactions = {
 
   deleteComment(postId: string, commentId: string): PostInteractions {
     const all = getAll();
-    const p = all[postId] ?? createEmptyPostInteractions();
+    const p = { ...(all[postId] ?? createEmptyPostInteractions()) };
     const [nextComments] = removeCommentTree(p.comments, commentId);
     p.comments = nextComments;
     p.commentsCount = countComments(nextComments);
@@ -316,7 +377,7 @@ export const interactions = {
   },
   incrementShares(postId: string): PostInteractions {
     const all = getAll();
-    const p = all[postId] ?? createEmptyPostInteractions();
+    const p = { ...(all[postId] ?? createEmptyPostInteractions()) };
     p.shares = (p.shares || 0) + 1;
     all[postId] = p;
     save(all, postId);

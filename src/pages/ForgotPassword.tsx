@@ -4,6 +4,8 @@ import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { authApi } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 
 const ForgotPassword = () => {
     const [email, setEmail] = useState("");
@@ -23,23 +25,11 @@ const ForgotPassword = () => {
 
         try {
             setLoading(true);
-            const res = await fetch("https://weg-blog.onrender.com/api/users/forgotPassword", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({ email }),
-            });
-
-            const data = await res.json();
-
-            if (!res.ok) {
-                throw new Error(data.message || "Failed to send reset link. Please try again.");
-            }
+            await authApi.forgotPassword(email);
 
             setMessage("If an account exists with that email, a password reset link has been sent.");
-        } catch (err: any) {
-            setError(err.message || "An error occurred.");
+        } catch (err) {
+            setError(getErrorMessage(err, "Failed to send reset link. Please try again."));
         } finally {
             setLoading(false);
         }
@@ -48,18 +38,18 @@ const ForgotPassword = () => {
     return (
         <div className="flex min-h-screen flex-col">
             <Navbar />
-            <div className="flex flex-1 items-center justify-center px-4 py-12">
-                <div className="w-full max-w-md animate-fade-in">
-                    <div className="text-center mb-8">
-                        <h1 className="font-heading text-3xl font-bold">Reset Password</h1>
+            <div className="auth-stage flex flex-1 items-center justify-center px-4 py-12 md:py-20">
+                <div className="auth-card w-full max-w-md">
+                    <div className="mb-8">
+                        <h1 className="font-heading text-3xl font-extrabold tracking-tight">Reset Password</h1>
                         <p className="mt-2 text-sm text-muted-foreground">
                             Enter your email address and we'll send you a link to reset your password.
                         </p>
                     </div>
 
                     <form onSubmit={handleSubmit} className="space-y-4">
-                        {error && <p className="text-sm text-destructive text-center">{error}</p>}
-                        {message && <p className="text-sm text-green-600 text-center bg-green-50 p-3 rounded-md border border-green-200">{message}</p>}
+                        {error && <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{error}</p>}
+                        {message && <p className="rounded-lg border border-primary/30 bg-accent px-3.5 py-2.5 text-sm text-accent-foreground">{message}</p>}
 
                         <div className="space-y-2">
                             <Label htmlFor="email">Email address</Label>
@@ -80,9 +70,9 @@ const ForgotPassword = () => {
                         )}
                     </form>
 
-                    <p className="mt-6 text-center text-sm text-muted-foreground">
+                    <p className="mt-8 border-t border-border pt-6 text-sm text-muted-foreground">
                         Remember your password?{" "}
-                        <Link to="/signin" className="font-medium text-primary hover:underline">Sign In</Link>
+                        <Link to="/signin" className="font-medium text-primary hover:underline">Sign in</Link>
                     </p>
                 </div>
             </div>

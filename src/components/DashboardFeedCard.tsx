@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Post, storage } from "@/lib/storage";
-import { cn, createPostShareUrl } from "@/lib/utils";
+import { cn, createPostShareUrl, profilePath } from "@/lib/utils";
 import { BlogImage } from "@/components/BlogImage";
 import { Calendar, Ellipsis, MessageCircle, Pencil, Share2, ThumbsUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -54,7 +54,7 @@ export const DashboardFeedCard = ({
   const isOwnPost = user?.username === post.authorUsername;
   const [isFollowing, setIsFollowing] = useState(() => {
     if (!user?.following || !post.authorId) return false;
-    return user.following.some(f => (typeof f === 'string' ? f : f._id || f.id) === post.authorId);
+    return user.following.includes(post.authorId);
   });
   const [followPending, setFollowPending] = useState(false);
 
@@ -200,9 +200,9 @@ export const DashboardFeedCard = ({
 
   if (compact) {
     return (
-      <article className="overflow-hidden rounded-[20px] border border-slate-200 bg-white shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_20px_60px_rgba(0,0,0,0.22)]">
+      <article className="overflow-hidden rounded-[20px] border border-slate-200 bg-white shadow-[0_20px_60px_rgba(27,33,64,0.08)] dark:border-white/5 dark:bg-[#1c2142] dark:shadow-[0_20px_60px_rgba(0,0,0,0.22)]">
         <div className="flex flex-col md:flex-row">
-          <div className="aspect-square w-full overflow-hidden bg-slate-100 dark:bg-[#191c22] md:w-2/5 md:aspect-auto">
+          <div className="aspect-square w-full overflow-hidden bg-slate-100 dark:bg-[#171b38] md:w-2/5 md:aspect-auto">
             <BlogImage
               src={post.coverImage}
               alt={post.title}
@@ -215,7 +215,7 @@ export const DashboardFeedCard = ({
                 type="button"
                 onClick={() => {
                   if (!post.authorId?.trim()) return;
-                  navigate(`/user-detail/${post.authorId}`, {
+                  navigate(profilePath({ id: post.authorId, username: post.authorUsername }), {
                     state: {
                       author: {
                         id: post.authorId,
@@ -230,30 +230,30 @@ export const DashboardFeedCard = ({
               >
                 <Avatar className="h-8 w-8 border border-slate-200 dark:border-white/10">
                   <AvatarImage src={authorImage} alt={authorName} />
-                  <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#32353c] dark:text-[#e1e2eb]">
+                  <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#343b64] dark:text-[#eceef5]">
                     {initials}
                   </AvatarFallback>
                 </Avatar>
-                <p className="text-xs font-bold text-slate-900 dark:text-[#e1e2eb]">{authorName}</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-[#eceef5]">{authorName}</p>
               </button>
-              <span className="ml-auto text-[10px] uppercase tracking-[0.28em] text-slate-500 dark:text-[#8e9196]">
+              <span className="ml-auto text-xs tracking-[0.28em] text-slate-500 dark:text-[#a0a6bd]">
                 {timeLabel}
               </span>
             </div>
 
-            <h2 className="font-heading text-[1.65rem] font-bold leading-tight text-slate-900 dark:text-[#e1e2eb]">
+            <h2 className="font-heading text-[1.65rem] font-bold leading-tight text-slate-900 dark:text-[#eceef5]">
               {post.title}
             </h2>
-            <p className="mt-3 flex-grow text-sm leading-6 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
+            <p className="mt-3 flex-grow text-sm leading-6 text-slate-600 dark:text-[#c5cadb]">{post.excerpt}</p>
 
             <div className="mt-5 flex items-center justify-between">
-              <div className="flex gap-4 text-slate-500 dark:text-[#c4c6cc]">
+              <div className="flex gap-4 text-slate-500 dark:text-[#c5cadb]">
                 <button
                   type="button"
                   onClick={handleLike}
-                  className={cn("transition-colors hover:text-[#4ae183]", interaction.userLiked && "text-[#4ae183]")}
+                  className={cn("transition-colors hover:text-[#5cc79f]", interaction.userLiked && "text-[#5cc79f]")}
                 >
-                  <ThumbsUp className={cn("h-4 w-4", interaction.userLiked && "fill-[#4ae183]")} />
+                  <ThumbsUp className={cn("h-4 w-4", interaction.userLiked && "fill-[#5cc79f]")} />
                 </button>
                 <button
                   type="button"
@@ -261,7 +261,7 @@ export const DashboardFeedCard = ({
                     e.stopPropagation();
                     onOpen(post);
                   }}
-                  className="transition-colors hover:text-[#47d6ff]"
+                  className="transition-colors hover:text-[#e0a526]"
                 >
                   <MessageCircle className="h-4 w-4" />
                 </button>
@@ -269,7 +269,7 @@ export const DashboardFeedCard = ({
               <Button
                 type="button"
                 variant="outline"
-                className="rounded-full border-[#4ae183]/20 bg-transparent px-4 text-[11px] font-semibold uppercase tracking-[0.28em] text-[#4ae183] hover:bg-[#4ae183]/10 hover:text-[#6bfe9c]"
+                className="rounded-full border-[#5cc79f]/20 bg-transparent px-4 text-xs font-semibold tracking-[0.28em] text-[#5cc79f] hover:bg-[#5cc79f]/10 hover:text-[#5cc79f]"
                 onClick={() => onOpen(post)}
               >
                 Read More
@@ -282,14 +282,14 @@ export const DashboardFeedCard = ({
   }
 
   return (
-    <article className="overflow-hidden rounded-[22px] border border-slate-200 bg-white shadow-[0_22px_70px_rgba(15,23,42,0.08)] dark:border-white/5 dark:bg-[#1d2026] dark:shadow-[0_22px_70px_rgba(0,0,0,0.24)]">
+    <article className="overflow-hidden rounded-[22px] border border-slate-200 bg-white shadow-[0_22px_70px_rgba(27,33,64,0.08)] dark:border-white/5 dark:bg-[#1c2142] dark:shadow-[0_22px_70px_rgba(0,0,0,0.24)]">
       <div className="flex items-center justify-between p-5">
         <div className="flex items-center gap-3">
           <button 
             type="button"
             onClick={() => {
               if (!post.authorId?.trim()) return;
-              navigate(`/user-detail/${post.authorId}`, {
+              navigate(profilePath({ id: post.authorId, username: post.authorUsername }), {
                 state: {
                   author: {
                     id: post.authorId,
@@ -304,13 +304,13 @@ export const DashboardFeedCard = ({
           >
             <Avatar className="h-10 w-10 border border-slate-200 dark:border-white/10">
               <AvatarImage src={authorImage} alt={authorName} />
-              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#32353c] dark:text-[#e1e2eb]">
+              <AvatarFallback className="bg-slate-200 text-[10px] font-semibold text-slate-700 dark:bg-[#343b64] dark:text-[#eceef5]">
                 {initials}
               </AvatarFallback>
             </Avatar>
             <div>
-              <p className="text-sm font-bold text-slate-900 dark:text-[#e1e2eb]">{authorName}</p>
-              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.24em] text-slate-500 dark:text-[#8e9196]">
+              <p className="text-sm font-bold text-slate-900 dark:text-[#eceef5]">{authorName}</p>
+              <div className="flex items-center gap-2 text-xs tracking-[0.24em] text-slate-500 dark:text-[#a0a6bd]">
                 <Calendar className="h-3 w-3" />
                 <span>{featured ? timeLabel : dateLabel}</span>
               </div>
@@ -321,11 +321,11 @@ export const DashboardFeedCard = ({
         {canManage ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className="rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#c4c6cc] dark:hover:bg-[#272a31] dark:hover:text-white">
+              <button type="button" className="rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#c5cadb] dark:hover:bg-[#262c50] dark:hover:text-white">
                 <Ellipsis className="h-4 w-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-40 rounded-xl border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-[#191c22] dark:text-[#e1e2eb]">
+            <DropdownMenuContent align="end" className="w-40 rounded-xl border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-[#171b38] dark:text-[#eceef5]">
               <DropdownMenuItem onClick={() => onEdit?.(post)} className="gap-2 rounded-lg text-xs focus:bg-slate-100 dark:focus:bg-white/10">
                 <Pencil className="h-3.5 w-3.5" />
                 Edit
@@ -349,7 +349,7 @@ export const DashboardFeedCard = ({
               onClick={handleFollow}
               disabled={followPending}
               className={cn(
-                "h-8 rounded-full px-4 text-[11px] font-bold uppercase tracking-wider",
+                "h-8 rounded-full px-4 text-xs font-bold",
                 !isFollowing && "bg-emerald-600 text-white hover:bg-emerald-700"
               )}
             >
@@ -360,14 +360,14 @@ export const DashboardFeedCard = ({
       </div>
 
       <div className="px-5 pb-4">
-        <div className="mb-3 inline-flex rounded-full border border-[#4ae183]/20 bg-[#00200b] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#6bfe9c]">
+        <div className="mb-3 inline-flex rounded-full border border-[#5cc79f]/20 bg-[#06382a] px-3 py-1 text-xs font-semibold tracking-[0.24em] text-[#5cc79f]">
           {tag}
         </div>
-        <h2 className="font-heading text-[2rem] font-bold leading-tight text-slate-900 dark:text-[#e1e2eb]">{post.title}</h2>
-        <p className="mt-3 line-clamp-2 text-sm leading-6 text-slate-600 dark:text-[#c4c6cc]">{post.excerpt}</p>
+        <h2 className="font-heading text-[2rem] font-bold leading-tight text-slate-900 dark:text-[#eceef5]">{post.title}</h2>
+        <p className="mt-3 line-clamp-2 text-sm leading-6 text-slate-600 dark:text-[#c5cadb]">{post.excerpt}</p>
       </div>
 
-      <button type="button" className="block aspect-video w-full overflow-hidden bg-slate-100 dark:bg-[#191c22]" onClick={() => onOpen(post)}>
+      <button type="button" className="block aspect-video w-full overflow-hidden bg-slate-100 dark:bg-[#171b38]" onClick={() => onOpen(post)}>
         <BlogImage
           src={post.coverImage}
           alt={post.title}
@@ -383,9 +383,9 @@ export const DashboardFeedCard = ({
           <button
             type="button"
             onClick={handleLike}
-            className={cn("group flex items-center gap-2 transition-transform active:scale-95", interaction.userLiked && "text-[#4ae183]")}
+            className={cn("group flex items-center gap-2 transition-transform active:scale-95", interaction.userLiked && "text-[#5cc79f]")}
           >
-            <ThumbsUp className={cn("h-4 w-4 text-slate-500 transition-colors group-hover:text-[#4ae183] dark:text-[#c4c6cc]", interaction.userLiked && "text-[#4ae183] fill-[#4ae183]")} />
+            <ThumbsUp className={cn("h-4 w-4 text-slate-500 transition-colors group-hover:text-[#5cc79f] dark:text-[#c5cadb]", interaction.userLiked && "text-[#5cc79f] fill-[#5cc79f]")} />
             <span className="text-xs">{likesDisplay}</span>
           </button>
           <button
@@ -396,15 +396,15 @@ export const DashboardFeedCard = ({
             }}
             className="group flex items-center gap-2 transition-transform active:scale-95"
           >
-            <MessageCircle className="h-4 w-4 text-slate-500 transition-colors group-hover:text-[#47d6ff] dark:text-[#c4c6cc]" />
-            <span className="text-xs text-slate-500 dark:text-[#c4c6cc]">{post.commentsCount ?? 0}</span>
+            <MessageCircle className="h-4 w-4 text-slate-500 transition-colors group-hover:text-[#e0a526] dark:text-[#c5cadb]" />
+            <span className="text-xs text-slate-500 dark:text-[#c5cadb]">{post.commentsCount ?? 0}</span>
           </button>
           <button type="button" onClick={handleShare} className="group flex items-center gap-2 transition-transform active:scale-95">
-            <Share2 className="h-4 w-4 text-slate-500 transition-colors group-hover:text-[#6bfe9c] dark:text-[#c4c6cc]" />
-            <span className="text-xs text-slate-500 dark:text-[#c4c6cc]">{interaction.shares || post.shareCount || 0}</span>
+            <Share2 className="h-4 w-4 text-slate-500 transition-colors group-hover:text-[#5cc79f] dark:text-[#c5cadb]" />
+            <span className="text-xs text-slate-500 dark:text-[#c5cadb]">{interaction.shares || post.shareCount || 0}</span>
           </button>
         </div>
-        <button type="button" onClick={() => onOpen(post)} className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-500 transition-colors hover:text-[#4ae183] dark:text-[#8e9196]">
+        <button type="button" onClick={() => onOpen(post)} className="text-xs font-semibold tracking-[0.28em] text-slate-500 transition-colors hover:text-[#5cc79f] dark:text-[#a0a6bd]">
           Open
         </button>
       </div>

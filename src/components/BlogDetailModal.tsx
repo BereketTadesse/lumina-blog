@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { cn, createPostShareUrl } from "@/lib/utils";
 import { BlogImage } from "@/components/BlogImage";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { incrementBlogShare, toggleBlogDislike, toggleBlogLike } from "@/lib/posts-api";
@@ -160,7 +161,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                 {/* Hero Image */}
                 <div className="relative w-full aspect-video bg-muted shrink-0">
                     <div className="absolute top-6 left-6 z-10">
-                        <span className="bg-[#E7F6F2] text-[#2C6E49] text-[10px] font-bold px-3 py-1.5 rounded-full uppercase tracking-widest border border-[#2C6E49]/20 shadow-sm">
+                        <span className="bg-[#e3f1eb] text-[#0f6b4f] text-xs font-bold px-3 py-1.5 rounded-full border border-[#0f6b4f]/20 shadow-sm">
                             #Recommended
                         </span>
                     </div>
@@ -170,7 +171,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                         className="w-full h-full object-cover"
                     />
                     <div className="absolute bottom-6 left-6 flex gap-3">
-                        <Button size="sm" className="bg-[#E7F6F2] hover:bg-[#D1EBE5] text-[#2C6E49] border-none text-xs font-bold h-10 px-5 rounded-full shadow-lg">
+                        <Button size="sm" className="bg-[#e3f1eb] hover:bg-[#e3f1eb] text-[#0f6b4f] border-none text-xs font-bold h-10 px-5 rounded-full shadow-lg">
                             <BookOpen className="h-4 w-4 mr-2" />
                             Read full article
                         </Button>
@@ -184,7 +185,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
                 {/* Content Area */}
                 <div className="p-8 pb-0">
                     <div className="space-y-2 mb-8">
-                        <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">{blog.time || (blog.createdAt ? new Date(blog.createdAt).toLocaleDateString() : "")}</p>
+                        <p className="text-xs text-muted-foreground font-bold">{blog.time || (blog.createdAt ? new Date(blog.createdAt).toLocaleDateString() : "")}</p>
                         <DialogTitle className="font-heading text-4xl font-bold leading-tight">
                             {blog.title}
                         </DialogTitle>
@@ -192,7 +193,7 @@ export const BlogDetailModal = ({ isOpen, onClose, blog }: BlogDetailModalProps)
 
                     <div className="space-y-6 text-foreground/80 leading-relaxed text-lg mb-12">
                         {blog.content ? (
-                            <p className="whitespace-pre-wrap">{blog.content}</p>
+                            <MarkdownContent content={blog.content} />
                         ) : (
                             <>
                                 <p>

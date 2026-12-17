@@ -1,14 +1,11 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Post, storage, type BackendUserProfileResponse } from "@/lib/storage";
 import { Comment, interactions, FOLLOW_UPDATED_EVENT } from "@/lib/interactions";
 import type { FollowUpdatedDetail } from "@/lib/interactions";
-
-const BLOGS_API_URL = "https://weg-blog.onrender.com/api/posts/getAllBlogs";
-const USER_BLOGS_API_URL = "https://weg-blog.onrender.com/api/posts/user";
-const POSTS_API_URL = "https://weg-blog.onrender.com/api/posts";
-const COMMENTS_API_URL = "https://weg-blog.onrender.com/api/comments";
-const USERS_API_URL = "https://weg-blog.onrender.com/api/users";
-const COMMENT_PREFETCH_CONCURRENCY = 2;
+import { api, ApiError, type ApiPayload, type RequestOptions } from "@/lib/api/client";
+import { endpoints } from "@/lib/api/endpoints";
+import { toPlainExcerpt } from "@/lib/markdown";
 
 type ApiAuthor = {
   _id?: string;
@@ -59,7 +56,10 @@ type ApiBlog = {
   likes?: unknown[] | number;
   dislikes?: unknown[] | number;
   comments?: unknown[] | number;
+  commentsCount?: number;
   shareCount?: number;
+  slug?: string;
+  views?: number;
 };
 
 type ApiComment = {
@@ -187,10 +187,7 @@ const countItems = (value: unknown): number => {
   return 0;
 };
 
-const toExcerpt = (blog: ApiBlog) => {
-  const source = blog.excerpt || blog.summary || blog.content || "";
-  return source.length > 120 ? `${source.slice(0, 120)}...` : source;
-};
+const toExcerpt = (blog: ApiBlog) => toPlainExcerpt(blog.excerpt || blog.summary || blog.content || "");
 
 const toAuthorUsername = (blog: ApiBlog) => {
   const author = typeof blog.author === "object" && blog.author ? blog.author : null;
@@ -287,7 +284,8 @@ const toAuthorProfileImage = (blog: ApiBlog) => {
 
 const normalizeBlog = (blog: ApiBlog, index: number): Post => {
   const content = blog.content || "";
-  const tags = asStringArray(blog.tags);
+  const topics = asStringArray(blog.tags);
+  const tags = [...topics];
   const currentUser = storage.getUser();
   const currentUserId = currentUser?.id || "";
   const authorUsername = toAuthorUsername(blog);
@@ -330,6 +328,9 @@ const normalizeBlog = (blog: ApiBlog, index: number): Post => {
       blog.featured_image
     ),
     tags,
+    topics,
+    summary: typeof blog.summary === "string" ? blog.summary : "",
+    category: blog.category || undefined,
     authorUsername,
     authorId: toAuthorId(blog),
     authorFullName,
@@ -337,10 +338,13 @@ const normalizeBlog = (blog: ApiBlog, index: number): Post => {
     createdAt: blog.createdAt || blog.updatedAt || new Date().toISOString(),
     likesCount: countItems(blog.likes),
     dislikesCount: countItems(blog.dislikes),
-    commentsCount: countItems(blog.comments),
+    commentsCount:
+      typeof blog.commentsCount === "number" ? blog.commentsCount : countItems(blog.comments),
     shareCount: blog.shareCount || 0,
     userLiked: isLiked,
     userDisliked: isDisliked,
+    slug: typeof blog.slug === "string" && blog.slug ? blog.slug : undefined,
+    views: typeof blog.views === "number" && Number.isFinite(blog.views) ? blog.views : 0,
   };
 };
 
@@ -510,7 +514,8 @@ const extractCommentCount = (payload: unknown): number | null => {
   }
 
   const data = payload as Record<string, unknown>;
-  const candidates = [data.count, data.total, data.commentsCount, data.commentCount];
+  // totalCount includes replies; count is top-level comments only.
+  const candidates = [data.totalCount, data.count, data.total, data.commentsCount, data.commentCount];
 
   for (const candidate of candidates) {
     if (typeof candidate === "number" && Number.isFinite(candidate)) {
@@ -634,9 +639,6 @@ export const extractCreatedComment = (payload: unknown): Comment | null => {
 const countNormalizedComments = (comments: Comment[]): number =>
   comments.reduce((total, comment) => total + 1 + countNormalizedComments(comment.replies ?? []), 0);
 
-const prefetchedCommentPostIds = new Set<string>();
-const prefetchingCommentPostIds = new Set<string>();
-
 const flattenCommentTree = (comments: Comment[], parentId?: string): Comment[] =>
   comments.flatMap((comment) => {
     const nextComment: Comment = {
@@ -679,111 +681,17 @@ const buildCommentTree = (comments: Comment[], rootParentId?: string): Comment[]
   return roots;
 };
 
-const parseJsonSafe = async (response: Response) => {
-  const rawText = await response.text();
-
-  if (!rawText) {
-    return {};
-  }
-
-  try {
-    return JSON.parse(rawText) as Record<string, unknown>;
-  } catch {
-    return { message: rawText };
-  }
-};
-
-const runPostMutation = async (
-  candidates: Array<{ url: string; method: "POST" | "PUT" | "PATCH" | "DELETE"; body?: Record<string, unknown> }>
-) => {
-  let lastMessage = "Request failed.";
-
-  for (const candidate of candidates) {
-    try {
-      const response = await fetch(candidate.url, {
-        method: candidate.method,
-        credentials: "include",
-        headers: candidate.body ? { "Content-Type": "application/json" } : undefined,
-        body: candidate.body ? JSON.stringify(candidate.body) : undefined,
-      });
-
-      const payload = await parseJsonSafe(response);
-
-      if (response.ok) {
-        return payload;
-      }
-
-      if (![404, 405].includes(response.status)) {
-        throw new Error((payload.message as string) || "Request failed.");
-      }
-
-      lastMessage = (payload.message as string) || lastMessage;
-    } catch (error) {
-      if (error instanceof TypeError) {
-        lastMessage = error.message || lastMessage;
-        continue;
-      }
-
-      throw error;
-    }
-  }
-
-  throw new Error(lastMessage);
-};
-
-const runJsonMutation = async (
-  candidates: Array<{ url: string; method: "POST" | "PUT" | "PATCH"; body: Record<string, unknown> }>
-) => {
-  let lastMessage = "Request failed.";
-
-  for (const candidate of candidates) {
-    try {
-      const response = await fetch(candidate.url, {
-        method: candidate.method,
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(candidate.body),
-      });
-
-      const payload = await parseJsonSafe(response);
-
-      if (response.ok) {
-        return payload;
-      }
-
-      if (![400, 404, 405, 422].includes(response.status)) {
-        throw new Error((payload.message as string) || "Request failed.");
-      }
-
-      lastMessage = (payload.message as string) || lastMessage;
-    } catch (error) {
-      if (error instanceof TypeError) {
-        lastMessage = error.message || lastMessage;
-        continue;
-      }
-
-      throw error;
-    }
-  }
-
-  throw new Error(lastMessage);
-};
+const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 export const fetchCommentsByPost = async (postId: string): Promise<Comment[]> => {
-  const response = await fetch(`${COMMENTS_API_URL}/getCommentsByPost/${postId}`, {
-    method: "GET",
-    credentials: "include",
-  });
-
-  if (!response.ok) {
-    if (response.status === 404) {
-      return [];
-    }
-
+  let payload: ApiPayload;
+  try {
+    payload = await api.get(endpoints.comments.byPost(postId));
+  } catch (error) {
+    if (isNotFound(error)) return [];
     throw new Error("Failed to load comments.");
   }
 
-  const payload = await parseJsonSafe(response);
   const comments = buildCommentTree(extractComments(payload).map(normalizeComment));
   const backendCount = extractCommentCount(payload);
 
@@ -796,101 +704,15 @@ export const fetchCommentsByPost = async (postId: string): Promise<Comment[]> =>
 };
 
 export const fetchRepliesByComment = async (commentId: string): Promise<Comment[]> => {
-  const response = await fetch(`${COMMENTS_API_URL}/getRepliesByComment/${commentId}`, {
-    method: "GET",
-    credentials: "include",
-  });
-
-  if (!response.ok) {
-    if (response.status === 404) {
-      return [];
-    }
+  let payload: ApiPayload;
+  try {
+    payload = await api.get(endpoints.comments.replies(commentId));
+  } catch (error) {
+    if (isNotFound(error)) return [];
     throw new Error("Failed to load replies.");
   }
 
-  const payload = await parseJsonSafe(response);
   return buildCommentTree(extractComments(payload).map(normalizeComment), commentId);
-};
-
-const prefetchCommentsForPosts = (posts: Post[]) => {
-  const queue = posts.filter(
-    (post) => !prefetchedCommentPostIds.has(post.id) && !prefetchingCommentPostIds.has(post.id)
-  );
-
-  if (queue.length === 0) {
-    return;
-  }
-
-  queue.forEach((post) => prefetchingCommentPostIds.add(post.id));
-
-  const worker = async () => {
-    while (queue.length > 0) {
-      const post = queue.shift();
-
-      if (!post) {
-        return;
-      }
-
-      try {
-        const comments = await fetchCommentsByPost(post.id);
-        const latestInteraction = interactions.get(post.id);
-        interactions.syncCounts(post.id, {
-          likes: post.likesCount,
-          dislikes: post.dislikesCount,
-          shares: post.shareCount,
-          userLiked: post.userLiked,
-          userDisliked: post.userDisliked,
-          commentsCount: latestInteraction.commentsCount,
-          comments,
-        });
-        prefetchedCommentPostIds.add(post.id);
-      } catch {
-        interactions.syncCounts(post.id, {
-          likes: post.likesCount,
-          dislikes: post.dislikesCount,
-          shares: post.shareCount,
-          userLiked: post.userLiked,
-          userDisliked: post.userDisliked,
-          commentsCount: post.commentsCount,
-        });
-      } finally {
-        prefetchingCommentPostIds.delete(post.id);
-      }
-    }
-  };
-
-  Array.from({ length: Math.min(COMMENT_PREFETCH_CONCURRENCY, queue.length) }, () => {
-    void worker();
-  });
-};
-
-const fetchAndNormalizeBlogs = async (url: string): Promise<Post[]> => {
-  try {
-    const response = await fetch(url, { credentials: "include" });
-
-    if (!response.ok) {
-      return [];
-    }
-
-    const data = await response.json();
-    const posts = extractBlogs(data).map(normalizeBlog);
-
-    posts.forEach((post) => {
-      interactions.syncCounts(post.id, {
-        likes: post.likesCount,
-        dislikes: post.dislikesCount,
-        commentsCount: post.commentsCount,
-        shares: post.shareCount,
-        userLiked: post.userLiked,
-        userDisliked: post.userDisliked,
-      });
-    });
-
-    prefetchCommentsForPosts(posts);
-    return posts;
-  } catch {
-    return [];
-  }
 };
 
 const syncPostsWithInteractions = (posts: Post[]) => {
@@ -904,92 +726,35 @@ const syncPostsWithInteractions = (posts: Post[]) => {
       userDisliked: post.userDisliked,
     });
   });
-
-  prefetchCommentsForPosts(posts);
 };
 
-const normalizeBlogsPayload = (payload: unknown) => {
+export const normalizeBlogsPayload = (payload: unknown) => {
   const posts = extractBlogs(payload).map(normalizeBlog);
   syncPostsWithInteractions(posts);
   return posts;
 };
 
-const extractExplicitHasMore = (payload: unknown): boolean | undefined => {
-  if (!payload || typeof payload !== "object") {
-    return undefined;
+/** GET a list of posts; any failure yields an empty list. */
+const fetchPostList = async (path: string, options?: RequestOptions): Promise<Post[]> => {
+  try {
+    return normalizeBlogsPayload(await api.get(path, options));
+  } catch {
+    return [];
   }
-
-  const data = payload as Record<string, unknown>;
-  const directCandidates = [data.hasMore, data.has_more, data.hasNextPage, data.has_next_page];
-  const nestedCandidates = [data.pagination, data.pageInfo, data.page_info, data.meta];
-
-  for (const candidate of directCandidates) {
-    if (typeof candidate === "boolean") {
-      return candidate;
-    }
-  }
-
-  for (const candidate of nestedCandidates) {
-    if (!candidate || typeof candidate !== "object") {
-      continue;
-    }
-
-    const nested = candidate as Record<string, unknown>;
-    const hasMoreCandidates = [
-      nested.hasMore,
-      nested.has_more,
-      nested.hasNextPage,
-      nested.has_next_page,
-    ];
-
-    for (const hasMoreCandidate of hasMoreCandidates) {
-      if (typeof hasMoreCandidate === "boolean") {
-        return hasMoreCandidate;
-      }
-    }
-  }
-
-  return undefined;
-};
-
-const buildBlogsPageUrl = (cursor?: string | null) => {
-  const url = new URL(BLOGS_API_URL);
-
-  if (cursor) {
-    url.searchParams.set("cursor", cursor);
-  }
-
-  return url.toString();
 };
 
 export const fetchBlogsPage = async (cursor?: string | null): Promise<BlogsPage> => {
   try {
-    const response = await fetch(buildBlogsPageUrl(cursor), { credentials: "include" });
-
-    if (!response.ok) {
-      return {
-        posts: [],
-        nextCursor: null,
-        hasMore: false,
-      };
-    }
-
-    const data = await parseJsonSafe(response);
-    const posts = normalizeBlogsPayload(data);
+    const data = await api.get(endpoints.posts.list, { query: { after: cursor } });
     const nextCursor = extractNextCursor(data);
-    const hasMore = extractHasMore(data, nextCursor);
 
     return {
-      posts,
+      posts: normalizeBlogsPayload(data),
       nextCursor,
-      hasMore,
+      hasMore: extractHasMore(data, nextCursor),
     };
   } catch {
-    return {
-      posts: [],
-      nextCursor: null,
-      hasMore: false,
-    };
+    return { posts: [], nextCursor: null, hasMore: false };
   }
 };
 
@@ -1000,46 +765,30 @@ export const fetchFeedPostsPage = async ({
   limit?: number;
   after?: string;
 } = {}): Promise<FeedPostsPage> => {
-  const url = new URL(POSTS_API_URL);
-  url.searchParams.set("limit", String(limit));
-
-  if (after) {
-    url.searchParams.set("after", after);
-  }
-
-  const response = await fetch(url.toString(), { credentials: "include" });
-
-  if (!response.ok) {
+  let payload: ApiPayload;
+  try {
+    payload = await api.get(endpoints.posts.list, { query: { limit, after } });
+  } catch {
     throw new Error("Failed to load the blog feed.");
   }
 
-  const payload = await parseJsonSafe(response);
   const posts = normalizeBlogsPayload(payload);
-  const explicitHasMore = extractExplicitHasMore(payload);
 
   return {
     posts,
-    hasNextPage: explicitHasMore ?? posts.length === limit,
+    hasNextPage: extractHasMore(payload, extractNextCursor(payload)),
   };
 };
 
 export const checkForNewFeedPosts = async (latestId: string): Promise<number> => {
-  const url = new URL(`${POSTS_API_URL}/checkNewPosts`);
-  url.searchParams.set("latestId", latestId);
-
-  const response = await fetch(url.toString(), { credentials: "include" });
-
-  if (!response.ok) {
+  let payload: ApiPayload;
+  try {
+    payload = await api.get(endpoints.posts.checkNew, { query: { latestid: latestId } });
+  } catch {
     throw new Error("Failed to check for new posts.");
   }
 
-  const payload = (await parseJsonSafe(response)) as Record<string, unknown>;
-  const countCandidates = [
-    payload.newPostsCount,
-    payload.count,
-    payload.newCount,
-    payload.total,
-  ];
+  const countCandidates = [payload.newPostsCount, payload.count, payload.newCount, payload.total];
 
   for (const candidate of countCandidates) {
     if (typeof candidate === "number" && Number.isFinite(candidate)) {
@@ -1050,158 +799,445 @@ export const checkForNewFeedPosts = async (latestId: string): Promise<number> =>
   return 0;
 };
 
+/** Posts published after `latestId` (newest first, at most one page of 50). */
 export const fetchNewFeedPosts = async (latestId: string): Promise<Post[]> => {
-  const url = new URL(POSTS_API_URL);
-  url.searchParams.set("latestId", latestId);
-
-  const response = await fetch(url.toString(), { credentials: "include" });
-
-  if (!response.ok) {
+  let payload: ApiPayload;
+  try {
+    payload = await api.get(endpoints.posts.list, { query: { limit: 50 } });
+  } catch {
     throw new Error("Failed to load new posts.");
   }
 
-  const payload = await parseJsonSafe(response);
-  return normalizeBlogsPayload(payload);
+  const posts = normalizeBlogsPayload(payload);
+  const latestIndex = posts.findIndex((post) => post.id === latestId);
+  return latestIndex === -1 ? posts : posts.slice(0, latestIndex);
 };
 
-export const fetchBlogs = async (): Promise<Post[]> => {
-  return fetchAndNormalizeBlogs(BLOGS_API_URL);
-};
+export const fetchBlogs = async (): Promise<Post[]> => fetchPostList(endpoints.posts.list);
 
-export const fetchUserBlogs = async (userId: string): Promise<Post[]> => {
-  return fetchAndNormalizeBlogs(`${USER_BLOGS_API_URL}/${userId}`);
-};
+export const fetchUserBlogs = async (userId: string): Promise<Post[]> =>
+  fetchPostList(endpoints.posts.byAuthor(userId));
 
 export const fetchSearchBlogs = async (query: string): Promise<Post[]> => {
   if (!query.trim()) return [];
-  return fetchAndNormalizeBlogs(`${POSTS_API_URL}/search?q=${encodeURIComponent(query)}`);
+  return fetchPostList(endpoints.posts.search, { query: { q: query } });
 };
 
-export const fetchDraftBlogs = async (authorId: string): Promise<Post[]> => {
-  return fetchAndNormalizeBlogs(`${POSTS_API_URL}/getdraftBlogs/${authorId}`);
-};
+export const fetchDraftBlogs = async (authorId: string): Promise<Post[]> =>
+  fetchPostList(endpoints.posts.drafts(authorId));
+
+/** Multipart: title, content, category, status, and optional featuredImage. */
+export const createBlogPost = async (formData: FormData) => api.post(endpoints.posts.create, formData);
 
 export const updateBlogPost = async (
   postId: string,
-  body: { title?: string; content?: string; category?: string; status?: string }
-) => {
-  return runPostMutation([
-    { url: `${POSTS_API_URL}/updateBlog/${postId}`, method: "PUT", body },
-    { url: `${POSTS_API_URL}/${postId}`, method: "PUT", body },
-    { url: `${POSTS_API_URL}/${postId}`, method: "PATCH", body },
-    { url: `${POSTS_API_URL}/updateBlog/${postId}`, method: "PATCH", body },
-  ]);
-};
+  body: { title?: string; content?: string; category?: string; status?: string; tags?: string[]; summary?: string }
+) => api.put(endpoints.posts.update(postId), body);
 
-export const deleteBlogPost = async (postId: string) => {
-  return runPostMutation([
-    { url: `${POSTS_API_URL}/${postId}`, method: "DELETE" },
-    { url: `${POSTS_API_URL}/deleteBlog/${postId}`, method: "DELETE" },
-  ]);
-};
+export const deleteBlogPost = async (postId: string) => api.delete(endpoints.posts.remove(postId));
 
-export const followUser = async (targetUserId: string) => {
-  const result = await runPostMutation([
-    { url: `${USERS_API_URL}/follow/${targetUserId}`, method: "POST" },
-  ]);
-
-  const user = storage.getUser();
-  if (user) {
-    const following = [...(user.following || [])];
-    if (!following.includes(targetUserId)) {
-      following.push(targetUserId);
-      storage.setUser({ ...user, following });
-    }
-  }
-
-  window.dispatchEvent(
-    new CustomEvent(FOLLOW_UPDATED_EVENT, {
-      detail: { authorId: targetUserId, isFollowing: true },
-    })
-  );
-
-  return result;
-};
-
-export const unfollowUser = async (targetUserId: string) => {
-  const result = await runPostMutation([
-    { url: `${USERS_API_URL}/unfollow/${targetUserId}`, method: "POST" },
-  ]);
-
+const updateLocalFollowing = (targetUserId: string, isFollowing: boolean) => {
   const user = storage.getUser();
   if (user) {
     const following = (user.following || []).filter((id) => id !== targetUserId);
+    if (isFollowing) following.push(targetUserId);
     storage.setUser({ ...user, following });
   }
 
   window.dispatchEvent(
-    new CustomEvent(FOLLOW_UPDATED_EVENT, {
-      detail: { authorId: targetUserId, isFollowing: false },
+    new CustomEvent<FollowUpdatedDetail>(FOLLOW_UPDATED_EVENT, {
+      detail: { authorId: targetUserId, isFollowing },
     })
   );
+};
 
+export const followUser = async (targetUserId: string) => {
+  const result = await api.post(endpoints.users.follow(targetUserId));
+  updateLocalFollowing(targetUserId, true);
   return result;
 };
 
-export const fetchFollowingList = async (): Promise<string[]> => {
-  try {
-    const response = await fetch(`${USERS_API_URL}/following`, { credentials: "include" });
-    if (!response.ok) return [];
-    const data = await response.json();
-    const following = data.following || [];
-    return following.map((f: any) => f._id || f.id);
-  } catch {
-    return [];
-  }
+export const unfollowUser = async (targetUserId: string) => {
+  const result = await api.post(endpoints.users.unfollow(targetUserId));
+  updateLocalFollowing(targetUserId, false);
+  return result;
 };
 
 export const fetchDetailedFollowing = async (): Promise<any[]> => {
   try {
-    const response = await fetch(`${USERS_API_URL}/following`, { credentials: "include" });
-    if (!response.ok) return [];
-    const data = await response.json();
-    return data.following || [];
+    const data = await api.get(endpoints.users.following);
+    return Array.isArray(data.following) ? data.following : [];
   } catch {
     return [];
   }
 };
+
+export const fetchFollowingList = async (): Promise<string[]> =>
+  (await fetchDetailedFollowing()).map((f: any) => f._id || f.id);
 
 export const fetchDetailedFollowers = async (): Promise<any[]> => {
   try {
-    const response = await fetch(`${USERS_API_URL}/followers`, { credentials: "include" });
-    if (!response.ok) return [];
-    const data = await response.json();
-    return data.followers || [];
+    const data = await api.get(endpoints.users.followers);
+    return Array.isArray(data.followers) ? data.followers : [];
   } catch {
     return [];
   }
 };
 
-export const fetchUserProfile = async (userId: string): Promise<BackendUserProfileResponse | null> => {
+/** A profile by username, for /@username pages. Throws ApiError (404 when no such user). */
+export const fetchUserProfileByUsername = (username: string, after?: string | null) =>
+  api.get<BackendUserProfileResponse>(endpoints.users.byUsername(username), {
+    query: { after: after ?? undefined },
+  });
+
+export const fetchUserProfile = async (
+  userId: string,
+  after?: string | null
+): Promise<BackendUserProfileResponse | null> => {
   try {
-    const response = await fetch(`${USERS_API_URL}/profile/${userId}`, { credentials: "include" });
-    if (!response.ok) return null;
-    return (await response.json()) as BackendUserProfileResponse;
+    return await api.get<BackendUserProfileResponse>(endpoints.users.profile(userId), {
+      query: { after: after ?? undefined },
+    });
   } catch {
     return null;
   }
 };
 
+// --- Trending -------------------------------------------------------------
+
+export type TrendingPeriod = "day" | "week" | "month" | "all";
+
+/** Likes and shares inside the selected period only. */
+export interface TrendingStats {
+  likes: number;
+  shares: number;
+  score: number;
+}
+
+/**
+ * A normal post plus `trending`. Keep the two sets of numbers apart:
+ * `post.likesCount` / `post.shareCount` are all-time totals (the card's
+ * counters); `trending.likes` / `trending.shares` count only this period.
+ */
+export type TrendingPost = Post & { trending: TrendingStats };
+
+export interface TrendingResult {
+  period: TrendingPeriod;
+  since: string | null;
+  posts: TrendingPost[];
+}
+
+const TRENDING_STALE_EVENT = "weg:trending-stale";
+
+/** Likes and shares move the ranking: tell open trending lists to refetch. */
+const markTrendingStale = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(TRENDING_STALE_EVENT));
+};
+
+const toCount = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+export const fetchTrending = async (period: TrendingPeriod = "week", limit = 10): Promise<TrendingResult> => {
+  const payload = await api.get(endpoints.posts.trending, { query: { period, limit } });
+  const raw = extractBlogs(payload) as Array<ApiBlog & { trending?: Partial<TrendingStats> }>;
+  const posts = normalizeBlogsPayload(raw).map((post, i) => ({
+    ...post,
+    trending: {
+      likes: toCount(raw[i]?.trending?.likes),
+      shares: toCount(raw[i]?.trending?.shares),
+      score: toCount(raw[i]?.trending?.score),
+    },
+  }));
+  const body = payload as { period?: TrendingPeriod; since?: string | null };
+  return { period: body.period ?? period, since: body.since ?? null, posts };
+};
+
+export const useTrending = (period: TrendingPeriod = "week", limit = 10) => {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    const refresh = () => queryClient.invalidateQueries({ queryKey: ["posts", "trending"] });
+    window.addEventListener(TRENDING_STALE_EVENT, refresh);
+    return () => window.removeEventListener(TRENDING_STALE_EVENT, refresh);
+  }, [queryClient]);
+
+  return useQuery({
+    queryKey: ["posts", "trending", period, limit],
+    queryFn: () => fetchTrending(period, limit),
+    staleTime: 60_000, // a ranking, not live data
+  });
+};
+
+// --- Trending writers ------------------------------------------------------
+
+export interface TrendingWriter {
+  /** "suggested" users fill the slots trending writers leave empty; they have no stats. */
+  source: "trending" | "suggested";
+  user: {
+    _id: string;
+    id: string;
+    username: string;
+    profileDetail: { fullName?: string; bio?: string; profilePic?: string; location?: string };
+    followersCount: number;
+  };
+  topPost: { _id: string; title: string; slug: string } | null;
+  /** Received or published inside the period, not all-time. null for suggested users. */
+  trending: { posts: number; likes: number; shares: number; score: number } | null;
+  /** null when the backend didn't recognize a login (visitor or expired cookie). */
+  isFollowing: boolean | null;
+  isSelf: boolean;
+}
+
+export interface TrendingWritersResult {
+  period: TrendingPeriod;
+  since: string | null;
+  loggedIn: boolean;
+  /** Trending writers, best first. */
+  trending: TrendingWriter[];
+  /** People to follow, filling the rest of `limit`. */
+  suggested: TrendingWriter[];
+}
+
+export const trendingWritersKey = ["users", "trending"] as const;
+
+export const fetchTrendingWriters = async (period: TrendingPeriod = "week", limit = 10): Promise<TrendingWritersResult> => {
+  const payload = await api.get(endpoints.users.trending, { query: { period, limit } });
+  const body = payload as { period?: TrendingPeriod; since?: string | null; loggedIn?: boolean; data?: unknown };
+  const writers = ((Array.isArray(body.data) ? body.data : []) as TrendingWriter[]).filter(
+    (w) => w?.user?._id || w?.user?.id,
+  );
+  // An item with stats is trending; anything else is a suggestion.
+  const isTrending = (w: TrendingWriter) => w.source !== "suggested" && w.trending != null;
+  return {
+    period: body.period ?? period,
+    since: body.since ?? null,
+    loggedIn: body.loggedIn === true,
+    trending: writers.filter(isTrending),
+    suggested: writers.filter((w) => !isTrending(w)),
+  };
+};
+
+/**
+ * Set isFollowing for one user in every cached trending-writers list, adjusting
+ * followersCount. Patched in place rather than refetched: the backend drops
+ * followed users from suggestions, so a refetch would make the row vanish
+ * under the user's cursor.
+ */
+export const patchTrendingWriterFollow = (
+  queryClient: ReturnType<typeof useQueryClient>,
+  userId: string,
+  isFollowing: boolean,
+) => {
+  const flip = (w: TrendingWriter): TrendingWriter =>
+    (w.user._id || w.user.id) === userId && w.isFollowing !== null && w.isFollowing !== isFollowing
+      ? {
+          ...w,
+          isFollowing,
+          user: { ...w.user, followersCount: Math.max(0, w.user.followersCount + (isFollowing ? 1 : -1)) },
+        }
+      : w;
+  queryClient.setQueriesData<TrendingWritersResult>({ queryKey: trendingWritersKey }, (old) =>
+    old ? { ...old, trending: old.trending.map(flip), suggested: old.suggested.map(flip) } : old,
+  );
+};
+
+export const useTrendingWriters = (period: TrendingPeriod = "week", limit = 10) => {
+  const queryClient = useQueryClient();
+  // The answer depends on who is asking (isFollowing / isSelf).
+  const viewer = storage.getIsLoggedIn() ? storage.getUser()?.id || "user" : "guest";
+
+  useEffect(() => {
+    // Likes and shares change scores: refetch.
+    const refresh = () => queryClient.invalidateQueries({ queryKey: trendingWritersKey });
+    // A follow from anywhere (post cards, profiles, this list) only flips the button.
+    const onFollow = (event: Event) => {
+      const detail = (event as CustomEvent<FollowUpdatedDetail>).detail;
+      if (detail?.authorId) patchTrendingWriterFollow(queryClient, detail.authorId, detail.isFollowing);
+    };
+    window.addEventListener(TRENDING_STALE_EVENT, refresh);
+    window.addEventListener(FOLLOW_UPDATED_EVENT, onFollow);
+    return () => {
+      window.removeEventListener(TRENDING_STALE_EVENT, refresh);
+      window.removeEventListener(FOLLOW_UPDATED_EVENT, onFollow);
+    };
+  }, [queryClient]);
+
+  return useQuery({
+    queryKey: [...trendingWritersKey, period, limit, viewer],
+    queryFn: () => fetchTrendingWriters(period, limit),
+    staleTime: 60_000,
+  });
+};
+
+// --- Following feed, saved posts, views ------------------------------------
+
+export interface PostPage {
+  posts: Post[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export const toPage = (payload: ApiPayload, posts: Post[]): PostPage => ({
+  posts,
+  nextCursor: typeof payload.nextcursor === "string" ? payload.nextcursor : null,
+  hasMore: payload.hasnextpage === true,
+});
+
+export const followingFeedKey = ["posts", "following"] as const;
+
+/** Published posts from people the user follows, newest first (cursor paged). */
+export const fetchFollowingPage = async (after?: string | null): Promise<PostPage> => {
+  const payload = await api.get(endpoints.posts.following, { query: { limit: 10, after } });
+  return toPage(payload, normalizeBlogsPayload(payload));
+};
+
+export const useFollowingFeed = (enabled = true) => {
+  const queryClient = useQueryClient();
+
+  // Following or unfollowing anyone changes whose posts belong here.
+  useEffect(() => {
+    const refresh = () => queryClient.invalidateQueries({ queryKey: followingFeedKey });
+    window.addEventListener(FOLLOW_UPDATED_EVENT, refresh);
+    return () => window.removeEventListener(FOLLOW_UPDATED_EVENT, refresh);
+  }, [queryClient]);
+
+  return useInfiniteQuery({
+    queryKey: followingFeedKey,
+    queryFn: ({ pageParam }) => fetchFollowingPage(pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => (last.hasMore && last.nextCursor ? last.nextCursor : undefined),
+    enabled: enabled && storage.getIsLoggedIn(),
+  });
+};
+
+export const savedKeys = {
+  all: ["posts", "saved"] as const,
+  ids: ["posts", "saved", "ids"] as const,
+  list: ["posts", "saved", "list"] as const,
+};
+
+export interface SavedPage extends PostPage {
+  /** savedAt per post id. */
+  savedAt: Record<string, string>;
+}
+
+/** Saved posts, most recently saved first. A page can be short even when more follow. */
+export const fetchSavedPage = async (after?: string | null): Promise<SavedPage> => {
+  const payload = await api.get(endpoints.posts.saved, { query: { limit: 10, after } });
+  const items = (Array.isArray(payload.data) ? payload.data : []) as Array<{ savedAt?: string; post?: ApiBlog }>;
+  const withPost = items.filter((item) => item?.post);
+  const posts = normalizeBlogsPayload(withPost.map((item) => item.post));
+  const savedAt: Record<string, string> = {};
+  posts.forEach((post, i) => {
+    if (withPost[i]?.savedAt) savedAt[post.id] = withPost[i].savedAt as string;
+  });
+  return { ...toPage(payload, posts), savedAt };
+};
+
+export const useSavedPosts = () =>
+  useInfiniteQuery({
+    queryKey: savedKeys.list,
+    queryFn: ({ pageParam }) => fetchSavedPage(pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => (last.hasMore && last.nextCursor ? last.nextCursor : undefined),
+    enabled: storage.getIsLoggedIn(),
+  });
+
+/** IDs of the user's saved posts (up to the 1000 newest), for filling bookmark icons. */
+export const useSavedIds = () =>
+  useQuery({
+    queryKey: [...savedKeys.ids, storage.getUser()?.id ?? "guest"],
+    queryFn: async () => {
+      const payload = await api.get(endpoints.posts.savedIds);
+      return new Set((Array.isArray(payload.ids) ? payload.ids : []).map(String));
+    },
+    enabled: storage.getIsLoggedIn(),
+    staleTime: 5 * 60_000,
+  });
+
+/** Save or unsave, flipping the icon first and undoing it if the request fails. */
+export const useToggleSave = () => {
+  const queryClient = useQueryClient();
+
+  return async (postId: string, save: boolean) => {
+    const setSaved = (saved: boolean) =>
+      queryClient.setQueriesData<Set<string>>({ queryKey: savedKeys.ids }, (old) => {
+        const next = new Set(old ?? []);
+        if (saved) next.add(postId);
+        else next.delete(postId);
+        return next;
+      });
+
+    setSaved(save);
+    try {
+      // Both are safe to repeat: saving twice or unsaving an unsaved post is still 200.
+      if (save) await api.post(endpoints.posts.save(postId));
+      else await api.delete(endpoints.posts.save(postId));
+      queryClient.invalidateQueries({ queryKey: savedKeys.list });
+    } catch (error) {
+      setSaved(!save);
+      throw error;
+    }
+  };
+};
+
+/**
+ * Opening a post counts one view: GET getPostBySlug adds 1 and returns the new
+ * total. Cached for 5 minutes and never refetched on focus, so tab switches and
+ * reopening the same post don't count again. React Query also shares one request
+ * between StrictMode's double mount.
+ */
+/**
+ * One published post by its backend slug, for /post/:slug. Opening it counts a
+ * view, so the view count is put in usePostViews' cache instead of asking again.
+ * Resolves to null when there's no such post.
+ */
+export const usePostBySlug = (slug?: string) => {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: ["post", "bySlug", slug],
+    queryFn: async (): Promise<Post | null> => {
+      try {
+        const payload = await api.get(endpoints.posts.bySlug(slug as string));
+        const raw = (payload.post ?? payload.data) as (ApiBlog & { views?: unknown }) | undefined;
+        if (!raw || typeof raw !== "object") return null;
+        if (typeof raw.views === "number") queryClient.setQueryData(["post", "view", slug], raw.views);
+        return normalizeBlog(raw, 0);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    enabled: Boolean(slug),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+};
+
+export const usePostViews = (slug?: string, enabled = true) =>
+  useQuery({
+    queryKey: ["post", "view", slug],
+    queryFn: async () => {
+      const payload = await api.get(endpoints.posts.bySlug(slug as string));
+      const post = (payload.post ?? payload.data ?? payload) as { views?: unknown };
+      return typeof post.views === "number" ? post.views : null;
+    },
+    enabled: enabled && Boolean(slug),
+    staleTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+
 export const toggleBlogLike = async (postId: string) => {
-  return runPostMutation([
-    { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "POST" },
-    { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PUT" },
-    { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PATCH" },
-    { url: `${POSTS_API_URL}/toggleLike/${postId}`, method: "PATCH" },
-  ]);
+  const payload = await api.post(endpoints.posts.toggleLike(postId));
+  markTrendingStale();
+  return payload;
 };
 
 export const toggleBlogDislike = async (postId: string) => {
-  const payload = (await runPostMutation([
-    { url: `${POSTS_API_URL}/toggleDislike/${postId}`, method: "POST" },
-    { url: `${POSTS_API_URL}/toggleDislike/${postId}`, method: "PUT" },
-    { url: `${POSTS_API_URL}/toggleDislike/${postId}`, method: "PATCH" },
-  ])) as Record<string, unknown>;
+  const payload = await api.post(endpoints.posts.toggleDislike(postId));
+  markTrendingStale();
 
   return typeof payload.dislikesCount === "number" && Number.isFinite(payload.dislikesCount)
     ? payload.dislikesCount
@@ -1209,156 +1245,28 @@ export const toggleBlogDislike = async (postId: string) => {
 };
 
 export const incrementBlogShare = async (postId: string) => {
-  const payload = (await runPostMutation([
-    { url: `${POSTS_API_URL}/incrementShare/${postId}`, method: "POST" },
-  ])) as Record<string, unknown>;
+  const payload = await api.post(endpoints.posts.share(postId));
+  // `counted: false` means this user had already shared it: the total is unchanged.
+  if (payload.counted !== false) markTrendingStale();
 
   return typeof payload.shares === "number" && Number.isFinite(payload.shares)
     ? payload.shares
     : null;
 };
 
-export const createBlogComment = async (postId: string, comment: string) => {
-  return runJsonMutation([
-    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { comment } },
-    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { comment, postId } },
-    { url: `${COMMENTS_API_URL}/createComment/${postId}`, method: "POST", body: { content: comment, postId } },
-    { url: `${COMMENTS_API_URL}/${postId}`, method: "POST", body: { comment } },
-    { url: `${COMMENTS_API_URL}/${postId}`, method: "POST", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/${postId}`, method: "POST", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/create/${postId}`, method: "POST", body: { comment } },
-    { url: `${COMMENTS_API_URL}/create/${postId}`, method: "POST", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/create/${postId}`, method: "POST", body: { content: comment } },
-  ]);
-};
+export const createBlogComment = async (postId: string, comment: string) =>
+  api.post(endpoints.comments.create(postId), { content: comment });
 
-export const createBlogCommentReply = async (postId: string, parentCommentId: string, comment: string) => {
-  return runJsonMutation([
-    {
-      url: `${COMMENTS_API_URL}/replyToComment/${parentCommentId}`,
-      method: "POST",
-      body: { content: comment },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createReply/${parentCommentId}`,
-      method: "POST",
-      body: { comment },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createReply/${parentCommentId}`,
-      method: "POST",
-      body: { text: comment },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createReply/${parentCommentId}`,
-      method: "POST",
-      body: { content: comment },
-    },
-    {
-      url: `${COMMENTS_API_URL}/replyComment/${parentCommentId}`,
-      method: "POST",
-      body: { comment },
-    },
-    {
-      url: `${COMMENTS_API_URL}/replyComment/${parentCommentId}`,
-      method: "POST",
-      body: { text: comment },
-    },
-    {
-      url: `${COMMENTS_API_URL}/replyComment/${parentCommentId}`,
-      method: "POST",
-      body: { content: comment },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createComment/${postId}`,
-      method: "POST",
-      body: { comment, parentCommentId },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createComment/${postId}`,
-      method: "POST",
-      body: { comment, parentComment: parentCommentId },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createComment/${postId}`,
-      method: "POST",
-      body: { text: comment, parentCommentId },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createComment/${postId}`,
-      method: "POST",
-      body: { text: comment, parentComment: parentCommentId },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createComment/${postId}`,
-      method: "POST",
-      body: { content: comment, parentCommentId },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createComment/${postId}`,
-      method: "POST",
-      body: { content: comment, parentComment: parentCommentId },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createComment/${postId}`,
-      method: "POST",
-      body: { comment, parentId: parentCommentId },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createComment/${postId}`,
-      method: "POST",
-      body: { comment, parent: parentCommentId },
-    },
-    {
-      url: `${COMMENTS_API_URL}/createComment/${postId}`,
-      method: "POST",
-      body: { comment, replyTo: parentCommentId },
-    },
-  ]);
-};
+// postId is unused by the backend (it reads the post from the parent comment),
+// but kept so callers don't change.
+export const createBlogCommentReply = async (_postId: string, parentCommentId: string, comment: string) =>
+  api.post(endpoints.comments.reply(parentCommentId), { content: comment });
 
-export const updateBlogComment = async (commentId: string, comment: string) => {
-  return runJsonMutation([
-    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PUT", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PATCH", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PUT", body: { comment } },
-    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PATCH", body: { comment } },
-    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PUT", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/editReply/${commentId}`, method: "PATCH", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/${commentId}`, method: "PUT", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/${commentId}`, method: "PATCH", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/updateComment/${commentId}`, method: "PUT", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/updateComment/${commentId}`, method: "PATCH", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/editComment/${commentId}`, method: "PUT", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/editComment/${commentId}`, method: "PATCH", body: { content: comment } },
-    { url: `${COMMENTS_API_URL}/${commentId}`, method: "PUT", body: { comment } },
-    { url: `${COMMENTS_API_URL}/${commentId}`, method: "PATCH", body: { comment } },
-    { url: `${COMMENTS_API_URL}/updateComment/${commentId}`, method: "PUT", body: { comment } },
-    { url: `${COMMENTS_API_URL}/updateComment/${commentId}`, method: "PATCH", body: { comment } },
-    { url: `${COMMENTS_API_URL}/editComment/${commentId}`, method: "PUT", body: { comment } },
-    { url: `${COMMENTS_API_URL}/editComment/${commentId}`, method: "PATCH", body: { comment } },
-    { url: `${COMMENTS_API_URL}/${commentId}`, method: "PUT", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/${commentId}`, method: "PATCH", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/updateComment/${commentId}`, method: "PUT", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/updateComment/${commentId}`, method: "PATCH", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/editComment/${commentId}`, method: "PUT", body: { text: comment } },
-    { url: `${COMMENTS_API_URL}/editComment/${commentId}`, method: "PATCH", body: { text: comment } },
-  ]);
-};
+export const updateBlogComment = async (commentId: string, comment: string) =>
+  api.put(endpoints.comments.update(commentId), { content: comment });
 
-export const deleteBlogComment = async (commentId: string) => {
-  return runPostMutation([
-    { url: `${COMMENTS_API_URL}/deleteReply/${commentId}`, method: "DELETE" },
-    { url: `${COMMENTS_API_URL}/deleteReply/${commentId}`, method: "POST" },
-    { url: `${COMMENTS_API_URL}/${commentId}`, method: "DELETE" },
-    { url: `${COMMENTS_API_URL}/deleteComment/${commentId}`, method: "DELETE" },
-    { url: `${COMMENTS_API_URL}/deleteComment/${commentId}`, method: "POST" },
-    { url: `${COMMENTS_API_URL}/removeComment/${commentId}`, method: "DELETE" },
-    { url: `${COMMENTS_API_URL}/removeComment/${commentId}`, method: "POST" },
-  ]);
-};
+export const deleteBlogComment = async (commentId: string) =>
+  api.delete(endpoints.comments.remove(commentId));
 
 export const useBlogs = () =>
   useQuery({

@@ -1,6 +1,8 @@
+import { TagList } from "@/components/TagList";
 import { useEffect, useRef, useState } from "react";
 import { Post, storage } from "@/lib/storage";
 import { useNavigate } from "react-router-dom";
+import { useRequireAuth } from "@/hooks/use-require-auth";
 import {
   INTERACTIONS_UPDATED_EVENT,
   interactions,
@@ -17,21 +19,21 @@ import {
 } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { BlogImage } from "@/components/BlogImage";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CommentItem } from "@/components/CommentItem";
 import {
   Calendar,
+  Clock3,
   ThumbsUp,
   ThumbsDown,
   MessageCircle,
   Share2,
   Send,
-  Bookmark,
+  Eye,
 } from "lucide-react";
 import { toast } from "sonner";
-import { cn, createPostShareUrl } from "@/lib/utils";
+import { cn, createPostShareUrl, profilePath } from "@/lib/utils";
 import {
   createBlogComment,
   createBlogCommentReply,
@@ -44,7 +46,12 @@ import {
   unfollowUser,
   updateBlogComment,
   followUser,
+  usePostViews,
 } from "@/lib/posts-api";
+import { SaveButton } from "@/components/SaveButton";
+import { MarkdownContent } from "@/components/MarkdownContent";
+import { MoreFromAuthor } from "@/components/MoreFromAuthor";
+import { readingMinutes } from "@/lib/markdown";
 
 interface Props {
   post: Post | null;
@@ -52,17 +59,27 @@ interface Props {
   onOpenChange: (open: boolean) => void;
 }
 
-const countComments = (comments: PostInteractions["comments"]): number =>
-  comments.reduce((total, comment) => total + 1 + countComments(comment.replies ?? []), 0);
-
-export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
+export const ReadMoreModal = ({ post: postProp, open, onOpenChange }: Props) => {
   const navigate = useNavigate();
+  // Leaving for /signin unmounts the page that owns this modal, so it closes itself.
+  const requireAuth = useRequireAuth();
+  // "More from this author" swaps the post shown without involving the parent.
+  const [override, setOverride] = useState<Post | null>(null);
+  useEffect(() => setOverride(null), [postProp?.id, open]);
+  const post = override ?? postProp;
+  // Opening the post counts one view; the response carries the new total.
+  const { data: liveViews } = usePostViews(post?.slug, open);
+  const views = liveViews ?? post?.views ?? 0;
+
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const articleRef = useRef<HTMLDivElement | null>(null);
+  const progress = useReadingProgress(scrollEl, articleRef);
   const user = storage.getUser();
   const isOwnPost = user?.username === post?.authorUsername;
   const resolveFollowingState = () => {
     const currentUser = storage.getUser();
     if (!currentUser?.following || !post?.authorId) return false;
-    return currentUser.following.some((f) => (typeof f === "string" ? f : f._id || f.id) === post.authorId);
+    return currentUser.following.includes(post.authorId);
   };
   const [isFollowing, setIsFollowing] = useState(() => {
     return resolveFollowingState();
@@ -86,7 +103,6 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   }, [post?.authorId]);
   const [data, setData] = useState<PostInteractions | null>(null);
   const [commentText, setCommentText] = useState("");
-  const [bookmarked, setBookmarked] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [reactionPending, setReactionPending] = useState(false);
   const [commentPending, setCommentPending] = useState(false);
@@ -137,7 +153,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
           shares: post.shareCount,
           userLiked: post.userLiked,
           userDisliked: post.userDisliked,
-          commentsCount: countComments(comments),
+          commentsCount: interactions.get(post.id).commentsCount,
           comments,
         });
 
@@ -192,12 +208,25 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   const initials = authorUsername.slice(0, 2).toUpperCase();
   const authorImage = post.authorProfileImage || profile?.profileImage || undefined;
   const authorName = (post.authorFullName || profile?.fullName || authorUsername || "Anonymous").trim();
-  const paragraphs = post.content
-    .split(/\n\s*\n/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean);
+  const readMinutes = readingMinutes(post.content);
+
+  const goToAuthor = () => {
+    onOpenChange(false);
+    if (!post.authorId?.trim()) return;
+    navigate(profilePath({ id: post.authorId, username: post.authorUsername }), {
+      state: {
+        author: {
+          id: post.authorId,
+          username: authorUsername,
+          fullName: authorName,
+          profileImage: authorImage,
+        },
+      },
+    });
+  };
 
   const handleLike = async () => {
+    if (!requireAuth("like this post")) return;
     if (reactionPending) return;
 
     const previous = interactions.get(post.id);
@@ -217,6 +246,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   };
 
   const handleDislike = async () => {
+    if (!requireAuth("react to this post")) return;
     if (reactionPending) return;
 
     const previous = interactions.get(post.id);
@@ -250,6 +280,8 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     try {
       await navigator.clipboard.writeText(createPostShareUrl(post));
       toast.success("Link copied!");
+      // Share counts are recorded for signed-in readers only.
+      if (!storage.getIsLoggedIn()) return;
       setData(interactions.incrementShares(post.id));
       if (post.id && !post.id.startsWith("remote-post-")) {
         const shares = await incrementBlogShare(post.id);
@@ -264,6 +296,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
 
   const handleComment = async () => {
     if (!commentText.trim()) return;
+    if (!requireAuth("join the conversation")) return;
     if (commentPending) return;
 
     const user = storage.getUser();
@@ -297,6 +330,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
 
   const handleCommentReply = async (parentCommentId: string, text: string) => {
     if (!text.trim()) return;
+    if (!requireAuth("reply to comments")) return;
     if (commentPending) return;
 
     const user = storage.getUser();
@@ -369,8 +403,9 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
   };
 
   const handleFollow = async () => {
+    if (!requireAuth(`follow ${authorName}`)) return;
     if (followPending || !post?.authorId) return;
-    
+
     setFollowPending(true);
     try {
       if (isFollowing) {
@@ -408,8 +443,22 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         key={post.id}
+        ref={setScrollEl}
         className="max-h-[95vh] overflow-y-auto p-0 sm:max-w-4xl"
       >
+        <div
+          role="progressbar"
+          aria-label="Reading progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress * 100)}
+          className="pointer-events-none sticky top-0 z-30 -mb-4 h-1 w-full"
+        >
+          <div
+            className="h-full origin-left bg-primary transition-transform duration-150 ease-out"
+            style={{ transform: `scaleX(${progress})` }}
+          />
+        </div>
         {post.coverImage && (
           <div className="relative flex max-h-[70vh] min-h-[260px] w-full items-center justify-center overflow-hidden rounded-t-lg bg-muted sm:min-h-[360px]">
             <BlogImage
@@ -422,13 +471,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
         )}
         <div className="space-y-6 px-6 pb-8 pt-5 sm:px-8">
           <DialogHeader>
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              {post.tags.map((tag) => (
-                <Badge key={tag} variant="secondary" className="text-xs">
-                  {tag}
-                </Badge>
-              ))}
-            </div>
+            <TagList post={post} className="mb-3" onNavigate={() => onOpenChange(false)} />
             <DialogTitle className="font-heading text-2xl leading-tight">
               {post.title}
             </DialogTitle>
@@ -437,20 +480,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
           <div className="flex items-center justify-between">
             <button 
               type="button"
-              onClick={() => {
-                onOpenChange(false);
-                if (!post.authorId?.trim()) return;
-                navigate(`/user-detail/${post.authorId}`, {
-                  state: {
-                    author: {
-                      id: post.authorId,
-                      username: authorUsername,
-                      fullName: authorName,
-                      profileImage: authorImage,
-                    },
-                  },
-                });
-              }}
+              onClick={goToAuthor}
               className="flex items-center gap-3 text-left transition-opacity hover:opacity-80"
             >
               <Avatar className="h-10 w-10">
@@ -464,6 +494,12 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                   <Calendar className="h-3 w-3" />
                   {date}
+                  <span aria-hidden>·</span>
+                  <Clock3 className="h-3 w-3" />
+                  {readMinutes} min read
+                  <span aria-hidden>·</span>
+                  <Eye className="h-3 w-3" aria-hidden="true" />
+                  {views.toLocaleString()} {views === 1 ? "view" : "views"}
                 </p>
               </div>
             </button>
@@ -485,12 +521,8 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
             )}
           </div>
 
-          <div className="space-y-4 text-[15px] leading-8 text-foreground/85 sm:text-base">
-            {(paragraphs.length > 0 ? paragraphs : [post.content]).map((paragraph, index) => (
-              <p key={`${post.id}-paragraph-${index}`} className="whitespace-pre-wrap">
-                {paragraph}
-              </p>
-            ))}
+          <div ref={articleRef}>
+            <MarkdownContent content={post.content} className="text-foreground/90" />
           </div>
 
           <div className="flex flex-wrap items-center gap-4 border-b border-t py-2 text-sm font-medium text-muted-foreground">
@@ -552,14 +584,7 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
               </span>
             </button>
             <div className="ml-auto flex gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setBookmarked(!bookmarked)}
-                className={cn(bookmarked && "text-primary")}
-              >
-                <Bookmark className={cn("h-4 w-4", bookmarked && "fill-primary")} />
-              </Button>
+              <SaveButton postId={post.id} />
               <button
                 type="button"
                 onClick={handleShare}
@@ -638,8 +663,60 @@ export const ReadMoreModal = ({ post, open, onOpenChange }: Props) => {
               )}
             </div>
           )}
+
+          <MoreFromAuthor
+            authorId={post.authorId}
+            authorName={authorName}
+            excludePostId={post.id}
+            onSelect={setOverride}
+            onSeeAll={goToAuthor}
+          />
         </div>
       </DialogContent>
     </Dialog>
   );
 };
+
+/** 0..1: how much of the article has scrolled past the bottom of the scroll container. */
+function useReadingProgress(
+  container: HTMLElement | null,
+  articleRef: React.RefObject<HTMLElement>,
+) {
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    if (!container) return;
+    let frame = 0;
+
+    const measure = () => {
+      frame = 0;
+      const article = articleRef.current;
+      const viewport = container.clientHeight;
+      let end = container.scrollHeight;
+      if (article) {
+        const top = container.getBoundingClientRect().top;
+        end = article.getBoundingClientRect().bottom - top + container.scrollTop;
+      }
+      const max = end - viewport;
+      setProgress(max <= 0 ? 1 : Math.min(1, Math.max(0, container.scrollTop / max)));
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+
+    measure();
+    container.addEventListener("scroll", schedule, { passive: true });
+    // Images in the post load late and change its height.
+    const observer = new ResizeObserver(schedule);
+    observer.observe(container);
+    if (articleRef.current) observer.observe(articleRef.current);
+
+    return () => {
+      container.removeEventListener("scroll", schedule);
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [container, articleRef]);
+
+  return progress;
+}

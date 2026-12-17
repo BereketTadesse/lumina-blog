@@ -3,6 +3,8 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { authApi } from "@/lib/api/auth";
+import { ApiError } from "@/lib/api/client";
 
 const Verify = () => {
     const { token } = useParams<{ token: string }>();
@@ -19,25 +21,19 @@ const Verify = () => {
             }
 
             try {
-                const res = await fetch(`https://weg-blog.onrender.com/api/users/verify/${token}`, {
-                    method: "GET",
-                    headers: {
-                        "Content-Type": "application/json",
-                    },
-                });
-
-                const data = await res.json();
-
-                if (res.ok) {
-                    setStatus("success");
-                    setMessage(data.message || "Your email has been successfully verified! You can now log in to your account.");
-                } else {
-                    setStatus("error");
-                    setMessage(data.message || "Verification failed. The link may have expired or is invalid.");
-                }
+                const data = await authApi.verifyEmail(token);
+                setStatus("success");
+                setMessage(
+                    (typeof data.message === "string" && data.message) ||
+                    "Your email has been successfully verified! You can now log in to your account."
+                );
             } catch (err) {
                 setStatus("error");
-                setMessage("An error occurred while connecting to the server. Please try again later.");
+                if (err instanceof ApiError) {
+                    setMessage(err.serverMessage || "Verification failed. The link may have expired or is invalid.");
+                } else {
+                    setMessage("An error occurred while connecting to the server. Please try again later.");
+                }
             }
         };
 
@@ -47,8 +43,8 @@ const Verify = () => {
     return (
         <div className="flex min-h-screen flex-col">
             <Navbar />
-            <div className="flex flex-1 items-center justify-center px-4 py-12">
-                <div className="w-full max-w-md animate-fade-in text-center p-8 bg-card border rounded-xl shadow-sm">
+            <div className="auth-stage flex flex-1 items-center justify-center px-4 py-12 md:py-20">
+                <div className="auth-card w-full max-w-md text-center">
                     {status === "loading" && (
                         <div className="flex flex-col items-center space-y-4">
                             <Loader2 className="h-12 w-12 animate-spin text-primary" />

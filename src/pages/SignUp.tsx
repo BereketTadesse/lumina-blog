@@ -4,13 +4,15 @@ import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { storage } from "@/lib/storage";
 import { Eye, EyeOff } from "lucide-react";
+import { authApi } from "@/lib/api/auth";
+import { ApiError, getErrorMessage } from "@/lib/api/client";
+import { USERNAME_PATTERN } from "@/lib/utils";
 
 const SignUp = () => {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ username: "", email: "", password: "", role: "User" });
+  const [form, setForm] = useState({ username: "", email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState("");
@@ -19,7 +21,8 @@ const SignUp = () => {
 
   const validate = () => {
     const e: Record<string, string> = {};
-    if (form.username.length < 3) e.username = "Username must be at least 3 characters.";
+    if (!USERNAME_PATTERN.test(form.username.trim()))
+      e.username = "Username must be 3-30 characters: letters, numbers and _ only.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = "Please enter a valid email.";
     if (form.password.length < 8) e.password = "Password must be at least 8 characters.";
     setErrors(e);
@@ -33,25 +36,11 @@ const SignUp = () => {
 
     try {
       setLoading(true);
-      const res = await fetch("https://weg-blog.onrender.com/api/users/register", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-        body: JSON.stringify({
-          username: form.username,
-          email: form.email,
-          password: form.password,
-          role: form.role.toLowerCase(), // Ensure 'Writer'/'Admin' becomes 'writer'/'admin'
-        }),
+      await authApi.register({
+        username: form.username.trim(),
+        email: form.email,
+        password: form.password,
       });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.message || "Failed to create account. Please try again.");
-      }
 
       setSuccessMessage("Account created successfully! Please verify your email before logging in.");
 
@@ -60,8 +49,14 @@ const SignUp = () => {
         navigate("/signin");
       }, 4000);
 
-    } catch (err: any) {
-      setServerError(err.message || "An error occurred during sign up.");
+    } catch (err) {
+      const message = getErrorMessage(err, "Failed to create account. Please try again.");
+      // A taken or invalid username belongs next to its field.
+      if (err instanceof ApiError && /^(this )?username/i.test(message)) {
+        setErrors((current) => ({ ...current, username: message }));
+      } else {
+        setServerError(message);
+      }
     } finally {
       setLoading(false);
     }
@@ -70,15 +65,15 @@ const SignUp = () => {
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar />
-      <div className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md animate-fade-in">
-          <div className="text-center mb-8">
-            <h1 className="font-heading text-3xl font-bold">Create your account</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Join D7 Blog and start sharing your ideas.</p>
+      <div className="auth-stage flex flex-1 items-center justify-center px-4 py-12 md:py-20">
+        <div className="auth-card w-full max-w-md">
+          <div className="mb-8">
+            <h1 className="font-heading text-3xl font-extrabold tracking-tight">Create your account</h1>
+            <p className="mt-2 text-sm text-muted-foreground">Join Weg and start sharing your ideas.</p>
           </div>
 
           {successMessage ? (
-            <div className="text-center p-6 bg-green-50 text-green-700 rounded-lg border border-green-200">
+            <div className="rounded-lg border border-primary/30 bg-accent p-5 text-accent-foreground">
               <h2 className="text-xl font-semibold mb-2">Check your email!</h2>
               <p>{successMessage}</p>
               <Button
@@ -86,16 +81,27 @@ const SignUp = () => {
                 variant="outline"
                 onClick={() => navigate("/signin")}
               >
-                Go to Sign In
+                Go to sign in
               </Button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              {serverError && <p className="text-sm text-destructive text-center">{serverError}</p>}
+              {serverError && <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{serverError}</p>}
               <div className="space-y-2">
                 <Label htmlFor="username">Username</Label>
-                <Input id="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="johndoe" />
-                {errors.username && <p className="text-xs text-destructive">{errors.username}</p>}
+                <Input
+                  id="username"
+                  value={form.username}
+                  onChange={(e) => setForm({ ...form, username: e.target.value.replace(/\s/g, "_") })}
+                  placeholder="abebe_k"
+                  maxLength={30}
+                  autoComplete="username"
+                  aria-describedby={errors.username ? "username-error" : undefined}
+                  aria-invalid={Boolean(errors.username)}
+                />
+                {errors.username && (
+                  <p id="username-error" className="text-xs text-destructive">{errors.username}</p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
@@ -123,26 +129,16 @@ const SignUp = () => {
                 </div>
                 {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
               </div>
-              <div className="space-y-2">
-                <Label>Role</Label>
-                <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="User">User</SelectItem>
-                    <SelectItem value="Admin">Admin</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
               <Button type="submit" className="w-full" size="lg" disabled={loading}>
-                {loading ? "Creating Account..." : "Create Account"}
+                {loading ? "Creating account..." : "Create account"}
               </Button>
             </form>
           )}
 
           {!successMessage && (
-            <p className="mt-6 text-center text-sm text-muted-foreground">
+            <p className="mt-8 border-t border-border pt-6 text-sm text-muted-foreground">
               Already have an account?{" "}
-              <Link to="/signin" className="font-medium text-primary hover:underline">Sign In</Link>
+              <Link to="/signin" className="font-medium text-primary hover:underline">Sign in</Link>
             </p>
           )}
         </div>

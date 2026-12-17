@@ -1,14 +1,18 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { storage } from "@/lib/storage";
-import { fetchFollowingList } from "@/lib/posts-api";
+import { authApi } from "@/lib/api/auth";
+import { ApiError } from "@/lib/api/client";
 
-const ME_URL = "https://weg-blog.onrender.com/api/users/me";
+// Re-check the session on navigation or window focus at most this often.
+const RESYNC_INTERVAL_MS = 60_000;
 
 const isProtectedPath = (pathname: string) =>
   pathname.startsWith("/dashboard") ||
   pathname.startsWith("/profile") ||
-  pathname.startsWith("/onboarding");
+  pathname.startsWith("/onboarding") ||
+  pathname.startsWith("/saved") ||
+  pathname.startsWith("/settings");
 
 const resolveAuthenticatedPath = () =>
   storage.getOnboardingCompleted() ? "/dashboard" : "/onboarding/step-1";
@@ -17,95 +21,72 @@ export const AuthSessionManager = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    let cancelled = false;
+  const pathnameRef = useRef(location.pathname);
+  pathnameRef.current = location.pathname;
+  const inFlightRef = useRef(false);
+  const lastSyncRef = useRef(0);
 
-    const syncSession = async () => {
-      if (!storage.getIsLoggedIn()) {
-        return;
-      }
+  const syncSession = useCallback(
+    async ({ force = false } = {}) => {
+      if (!storage.getIsLoggedIn() || inFlightRef.current) return;
+      if (!force && Date.now() - lastSyncRef.current < RESYNC_INTERVAL_MS) return;
+
+      inFlightRef.current = true;
+      lastSyncRef.current = Date.now();
 
       try {
-        const response = await fetch(ME_URL, {
-          method: "GET",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        });
-
-        if (!response.ok) {
-          if ([401, 403].includes(response.status)) {
-            storage.logout();
-
-            if (!cancelled && isProtectedPath(location.pathname)) {
-              navigate("/signin", {
-                replace: true,
-                state: { reason: "session-expired" },
-              });
-            }
-          }
-
-          return;
-        }
-
-        const payload = (await response.json()) as {
-          user?: {
-            profileDetail?: {
-              fullName?: string;
-              bio?: string;
-            };
-            [key: string]: unknown;
-          };
-        };
-        const backendUser = payload.user;
-
-        if (!backendUser || cancelled) {
-          return;
-        }
+        // /me includes the full `following` id list, so no separate request is needed.
+        const { user: backendUser } = await authApi.me();
+        if (!backendUser) return;
 
         storage.setIsLoggedIn(true);
         storage.hydrateUserFromBackend(backendUser);
 
-        // Fetch and hydrate following list
-        const following = await fetchFollowingList();
-        const user = storage.getUser();
-        if (user) {
-          storage.setUser({ ...user, following });
-        }
-
         const profileDetail = backendUser.profileDetail;
-        const isComplete = Boolean(profileDetail?.fullName?.trim() && profileDetail?.bio?.trim());
+        storage.setOnboardingCompleted(
+          Boolean(profileDetail?.fullName?.trim() && profileDetail?.bio?.trim())
+        );
 
-        storage.setOnboardingCompleted(isComplete);
-
-        if (location.pathname === "/") {
+        if (pathnameRef.current === "/") {
           navigate(resolveAuthenticatedPath(), { replace: true });
         }
-      } catch {
-        // Keep the current UI state during transient network issues.
+      } catch (error) {
+        if (error instanceof ApiError && [401, 403].includes(error.status)) {
+          storage.logout();
+
+          if (isProtectedPath(pathnameRef.current)) {
+            navigate("/signin", { replace: true, state: { reason: "session-expired" } });
+          }
+        }
+        // Otherwise keep the current UI state during transient network issues.
+      } finally {
+        inFlightRef.current = false;
       }
+    },
+    [navigate]
+  );
+
+  // Once on load, then whenever the tab becomes visible again (throttled).
+  useEffect(() => {
+    void syncSession({ force: true });
+
+    const handleVisible = () => {
+      if (document.visibilityState === "visible") void syncSession();
     };
 
-    void syncSession();
-
-    const handleWindowFocus = () => {
-      if (document.visibilityState === "hidden") {
-        return;
-      }
-
-      void syncSession();
-    };
-
-    window.addEventListener("focus", handleWindowFocus);
-    document.addEventListener("visibilitychange", handleWindowFocus);
+    document.addEventListener("visibilitychange", handleVisible);
+    window.addEventListener("focus", handleVisible);
 
     return () => {
-      cancelled = true;
-      window.removeEventListener("focus", handleWindowFocus);
-      document.removeEventListener("visibilitychange", handleWindowFocus);
+      document.removeEventListener("visibilitychange", handleVisible);
+      window.removeEventListener("focus", handleVisible);
     };
-  }, [location.pathname, navigate]);
+  }, [syncSession]);
+
+  // On navigation too, but throttled, so moving between pages doesn't call /me every time.
+  useEffect(() => {
+    void syncSession();
+  }, [location.pathname, syncSession]);
 
   return null;
 };

@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
+import { Logo } from "@/components/Logo";
+import { NotificationBell } from "@/components/NotificationBell";
 
 export const Navbar = () => {
   const navigate = useNavigate();
@@ -23,98 +25,115 @@ export const Navbar = () => {
     setMobileOpen(false);
   };
 
-  const navLink = (to: string, label: string) => (
-    <Link
-      to={to}
-      onClick={() => setMobileOpen(false)}
-      className={`text-sm font-medium transition-colors hover:text-primary ${location.pathname === to ? "text-primary" : "text-muted-foreground"
+  const navLink = (to: string, label: string) => {
+    const active = location.pathname === to;
+    return (
+      <Link
+        to={to}
+        onClick={() => setMobileOpen(false)}
+        aria-current={active ? "page" : undefined}
+        className={`relative rounded-md px-1 py-1 text-[0.95rem] font-medium transition-colors hover:text-foreground ${
+          active
+            ? "text-foreground after:absolute after:inset-x-1 after:-bottom-[19px] after:h-[3px] after:rounded-full after:bg-primary"
+            : "text-muted-foreground"
         }`}
-    >
-      {label}
-    </Link>
-  );
+      >
+        {label}
+      </Link>
+    );
+  };
+
+  const links = isLoggedIn
+    ? [
+        ["/dashboard", "Dashboard"],
+        ["/explore", "Explore"],
+        ["/profile", "Profile"],
+      ]
+    : [];
 
   return (
-    <header className="sticky top-0 z-50 border-b border-border/70 bg-background/80 backdrop-blur-md">
-      <div className="container flex h-16 items-center justify-between">
-        <Link to={logoTarget} className="flex items-center gap-3" onClick={() => setMobileOpen(false)}>
-          <img
-            src="/logo-white.jpg"
-            alt="D7 Blog logo"
-            className="h-10 w-auto rounded-md object-contain shadow-sm dark:hidden"
-          />
-          <img
-            src="/logo-dark.jpg"
-            alt="D7 Blog logo"
-            className="hidden h-10 w-auto rounded-md object-contain shadow-sm dark:block"
-          />
+    <header className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur-md">
+      <div className="container flex h-16 items-center justify-between gap-6">
+        <Link to={logoTarget} className="rounded-lg" onClick={() => setMobileOpen(false)}>
+          <Logo size="sm" />
         </Link>
 
         {/* Desktop nav */}
-        <div className="hidden items-center gap-4 md:flex">
-          <nav className="flex items-center gap-6">
+        <div className="hidden flex-1 items-center justify-between md:flex">
+          <nav className="ml-6 flex items-center gap-6" aria-label="Main">
+            {links.map(([to, label]) => (
+              <span key={to}>{navLink(to, label)}</span>
+            ))}
+          </nav>
+          <div className="flex items-center gap-2">
             {isLoggedIn ? (
               <>
-                {navLink("/dashboard", "Dashboard")}
-                {navLink("/explore", "Explore")}
-                {navLink("/profile", "Profile")}
+                <NotificationBell className="h-9 w-9 rounded-lg" />
                 <Button variant="ghost" size="sm" onClick={handleLogout}>
-                  Logout
+                  Log out
                 </Button>
               </>
             ) : (
               <>
-                {navLink("/", "Home")}
-                {navLink("/explore", "Explore")}
-                <Link to="/signin" onClick={() => setMobileOpen(false)}>
-                  <Button variant="ghost" size="sm">Sign In</Button>
-                </Link>
-                <Link to="/signup" onClick={() => setMobileOpen(false)}>
-                  <Button size="sm">Sign Up</Button>
-                </Link>
+                <Button asChild variant="ghost" size="sm">
+                  <Link to="/signin">Sign in</Link>
+                </Button>
+                <Button asChild size="sm">
+                  <Link to="/signup">Start writing</Link>
+                </Button>
               </>
             )}
-          </nav>
-          <ThemeToggle />
+            <ThemeToggle />
+          </div>
         </div>
 
         {/* Mobile toggle */}
         <div className="flex items-center gap-2 md:hidden">
+          {isLoggedIn && <NotificationBell className="h-9 w-9 rounded-lg" />}
           <ThemeToggle />
-          <button
-            className="text-foreground"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => setMobileOpen(!mobileOpen)}
-            aria-label="Toggle menu"
+            aria-label={mobileOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileOpen}
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Mobile nav */}
       {mobileOpen && (
-        <nav className="animate-fade-in flex flex-col gap-4 border-t border-border/70 bg-background/95 px-6 py-4 md:hidden">
-          {isLoggedIn ? (
-            <>
-              {navLink("/dashboard", "Dashboard")}
-              {navLink("/explore", "Explore")}
-              {navLink("/profile", "Profile")}
-              <Button variant="ghost" size="sm" className="w-fit" onClick={handleLogout}>
-                Logout
+        <nav className="flex flex-col gap-1 border-t border-border bg-background px-6 py-4 md:hidden" aria-label="Main">
+          {links.map(([to, label]) => (
+            <Link
+              key={to}
+              to={to}
+              onClick={() => setMobileOpen(false)}
+              className={`rounded-lg px-3 py-2.5 font-medium ${
+                location.pathname === to ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-secondary"
+              }`}
+            >
+              {label}
+            </Link>
+          ))}
+          <div className="mt-3 flex gap-2 border-t border-border pt-4">
+            {isLoggedIn ? (
+              <Button variant="outline" size="sm" onClick={handleLogout}>
+                Log out
               </Button>
-            </>
-          ) : (
-            <>
-              {navLink("/", "Home")}
-              {navLink("/explore", "Explore")}
-              <Link to="/signin" onClick={() => setMobileOpen(false)}>
-                <Button variant="ghost" size="sm">Sign In</Button>
-              </Link>
-              <Link to="/signup" onClick={() => setMobileOpen(false)}>
-                <Button size="sm">Sign Up</Button>
-              </Link>
-            </>
-          )}
+            ) : (
+              <>
+                <Button asChild variant="outline" size="sm" className="flex-1">
+                  <Link to="/signin" onClick={() => setMobileOpen(false)}>Sign in</Link>
+                </Button>
+                <Button asChild size="sm" className="flex-1">
+                  <Link to="/signup" onClick={() => setMobileOpen(false)}>Start writing</Link>
+                </Button>
+              </>
+            )}
+          </div>
         </nav>
       )}
     </header>

@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Eye, EyeOff } from "lucide-react";
+import { authApi } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 
 const ResetPassword = () => {
     const { token } = useParams<{ token: string }>();
@@ -40,28 +42,15 @@ const ResetPassword = () => {
 
         try {
             setLoading(true);
-            // Replace with your actual backend reset password endpoint
-            const res = await fetch(`https://weg-blog.onrender.com/api/users/resetPassword/${token}`, {
-                method: "PUT", // Often PUT or POST for reset
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({ password }),
-            });
-
-            const data = await res.json();
-
-            if (!res.ok) {
-                throw new Error(data.message || "Failed to reset password. The link might be invalid or expired.");
-            }
+            await authApi.resetPassword(token ?? "", password);
 
             setMessage("Password successfully reset! You can now log in.");
             setTimeout(() => {
                 navigate("/signin");
             }, 3000);
 
-        } catch (err: any) {
-            setError(err.message || "An error occurred while resetting the password.");
+        } catch (err) {
+            setError(getErrorMessage(err, "Failed to reset password. The link might be invalid or expired."));
         } finally {
             setLoading(false);
         }
@@ -70,17 +59,17 @@ const ResetPassword = () => {
     return (
         <div className="flex min-h-screen flex-col">
             <Navbar />
-            <div className="flex flex-1 items-center justify-center px-4 py-12">
-                <div className="w-full max-w-md animate-fade-in">
-                    <div className="text-center mb-8">
-                        <h1 className="font-heading text-3xl font-bold">Create New Password</h1>
+            <div className="auth-stage flex flex-1 items-center justify-center px-4 py-12 md:py-20">
+                <div className="auth-card w-full max-w-md">
+                    <div className="mb-8">
+                        <h1 className="font-heading text-3xl font-extrabold tracking-tight">Create New Password</h1>
                         <p className="mt-2 text-sm text-muted-foreground">
                             Please enter your new password below.
                         </p>
                     </div>
 
                     {message ? (
-                        <div className="text-center p-6 bg-green-50 text-green-700 rounded-lg border border-green-200">
+                        <div className="rounded-lg border border-primary/30 bg-accent p-5 text-accent-foreground">
                             <h2 className="text-xl font-semibold mb-2">Success!</h2>
                             <p>{message}</p>
                             <Button className="mt-4" onClick={() => navigate("/signin")}>
@@ -89,7 +78,7 @@ const ResetPassword = () => {
                         </div>
                     ) : (
                         <form onSubmit={handleSubmit} className="space-y-4">
-                            {error && <p className="text-sm text-destructive text-center">{error}</p>}
+                            {error && <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{error}</p>}
 
                             <div className="space-y-2">
                                 <Label htmlFor="password">New Password</Label>

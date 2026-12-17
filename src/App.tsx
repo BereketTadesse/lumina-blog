@@ -3,27 +3,46 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthSessionManager } from "@/components/AuthSessionManager";
+import { NotificationsManager } from "@/lib/notifications";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { RequireOnboarding, RequireOnboardingComplete, RedirectIfLoggedIn } from "@/components/RouteGuards";
-import Index from "./pages/Index";
-import SignUp from "./pages/SignUp";
-import SignIn from "./pages/SignIn";
-import OnboardingStep1 from "./pages/OnboardingStep1";
-import OnboardingStep2 from "./pages/OnboardingStep2";
-import OnboardingStep3 from "./pages/OnboardingStep3";
-import Dashboard from "./pages/Dashboard";
-import Analytics from "./pages/Analytics";
-import Explore from "./pages/Explore";
-import Profile from "./pages/Profile";
-import UserDetail from "./pages/UserDetail";
-import NotFound from "./pages/NotFound";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
-import PostBySlug from "./pages/PostBySlug";
-import Verify from "./pages/Verify";
+import { lazy, Suspense } from "react";
 
-const queryClient = new QueryClient();
+// Each page is its own chunk: visitors download only the code for the page they open.
+const Index = lazy(() => import("./pages/Index"));
+const SignUp = lazy(() => import("./pages/SignUp"));
+const SignIn = lazy(() => import("./pages/SignIn"));
+const OnboardingStep1 = lazy(() => import("./pages/OnboardingStep1"));
+const OnboardingStep2 = lazy(() => import("./pages/OnboardingStep2"));
+const OnboardingStep3 = lazy(() => import("./pages/OnboardingStep3"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Analytics = lazy(() => import("./pages/Analytics"));
+const Explore = lazy(() => import("./pages/Explore"));
+const Profile = lazy(() => import("./pages/Profile"));
+const UserDetail = lazy(() => import("./pages/UserDetail"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const PostBySlug = lazy(() => import("./pages/PostBySlug"));
+const Verify = lazy(() => import("./pages/Verify"));
+const Saved = lazy(() => import("./pages/Saved"));
+const Settings = lazy(() => import("./pages/Settings"));
+const ConfirmEmail = lazy(() => import("./pages/ConfirmEmail"));
+const TagPage = lazy(() => import("./pages/TagPage"));
+const ProfileByHandle = lazy(() => import("./pages/ProfileByHandle"));
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Treat fetched data as fresh for 30s so moving between pages doesn't refetch it.
+      // Mutations call invalidateQueries, so new/edited/deleted posts still show at once.
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+      retry: 1,
+    },
+  },
+});
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -33,7 +52,9 @@ const App = () => (
         <Sonner />
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <AuthSessionManager />
-          <Routes>
+          <NotificationsManager />
+          <Suspense fallback={<div className="min-h-screen bg-background" />}>
+            <Routes>
             <Route path="/" element={<RedirectIfLoggedIn><Index /></RedirectIfLoggedIn>} />
             <Route path="/signup" element={<RedirectIfLoggedIn><SignUp /></RedirectIfLoggedIn>} />
             <Route path="/signin" element={<RedirectIfLoggedIn><SignIn /></RedirectIfLoggedIn>} />
@@ -47,10 +68,20 @@ const App = () => (
             <Route path="/user-detail/:userId" element={<RequireOnboardingComplete><UserDetail /></RequireOnboardingComplete>} />
             <Route path="/forgot-password" element={<RedirectIfLoggedIn><ForgotPassword /></RedirectIfLoggedIn>} />
             <Route path="/reset-password/:token" element={<RedirectIfLoggedIn><ResetPassword /></RedirectIfLoggedIn>} />
+            {/* /post/<backend slug> is the shared address; /posts/<title>-<id> is the older form. */}
+            <Route path="/post/:slug" element={<PostBySlug />} />
             <Route path="/posts/:slug" element={<PostBySlug />} />
+            <Route path="/tag/:tag" element={<TagPage />} />
             <Route path="/verify/:token" element={<Verify />} />
+            <Route path="/saved" element={<RequireOnboardingComplete><Saved /></RequireOnboardingComplete>} />
+            <Route path="/settings" element={<RequireOnboardingComplete><Settings /></RequireOnboardingComplete>} />
+            {/* From the link emailed to a new address; works logged in or out. */}
+            <Route path="/confirm-email/:token" element={<ConfirmEmail />} />
+            {/* /@username profiles; any other single segment shows Not Found. */}
+            <Route path="/:handle" element={<ProfileByHandle />} />
             <Route path="*" element={<NotFound />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </TooltipProvider>
     </ThemeProvider>
