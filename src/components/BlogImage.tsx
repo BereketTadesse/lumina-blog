@@ -10,6 +10,8 @@ const DEFAULT_SIZES = "(max-width: 768px) 100vw, 800px";
 const sanitizeImageUrl = (src?: string): string | undefined => {
   if (!src) return undefined;
   const trimmed = src.trim();
+  // The backend's old default cover; that service is gone, so show our own placeholder.
+  if (trimmed.toLowerCase().includes("via.placeholder.com")) return undefined;
   if (trimmed.startsWith("//")) return `https:${trimmed}`;
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed;
   // If it's a relative path or just an ID, prefix with Cloudinary base

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,13 @@ const Verify = () => {
     const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
     const [message, setMessage] = useState("");
 
+    // Verification links work once: don't send the token twice (StrictMode runs effects twice in dev).
+    const started = useRef<string | null>(null);
+
     useEffect(() => {
+        if (started.current === (token ?? "")) return;
+        started.current = token ?? "";
+
         const verifyEmail = async () => {
             if (!token) {
                 setStatus("error");

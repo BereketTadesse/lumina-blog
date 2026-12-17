@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   InfiniteData,
@@ -56,6 +56,9 @@ const markCachedRead = (queryClient: QueryClient, id?: string) =>
       : old
   );
 
+const STREAM_RETRY_MIN_MS = 5_000;
+const STREAM_RETRY_MAX_MS = 30_000;
+
 const isProtectedPath = (pathname: string) =>
   ["/dashboard", "/profile", "/onboarding", "/analytics", "/user-detail", "/saved", "/settings"].some((p) => pathname.startsWith(p));
 
@@ -72,6 +75,8 @@ export const NotificationsManager = () => {
   const loggedIn = storage.getIsLoggedIn();
   // Bumping this reopens the stream (the effect below depends on it).
   const [generation, setGeneration] = useState(0);
+  // Wait before reopening a dropped stream: 5 s, then doubling up to 30 s. Reset once it opens.
+  const retryDelay = useRef(STREAM_RETRY_MIN_MS);
 
   useEffect(() => {
     const reconnect = () => setGeneration((g) => g + 1);
@@ -112,20 +117,25 @@ export const NotificationsManager = () => {
 
     // Fires on the first connect and on every reconnect: catch up on anything missed.
     source.onopen = () => {
+      retryDelay.current = STREAM_RETRY_MIN_MS;
       void queryClient.invalidateQueries({ queryKey: notificationKeys.list });
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.unread });
+    };
+
+    const scheduleReopen = () => {
+      const delay = retryDelay.current;
+      retryDelay.current = Math.min(delay * 2, STREAM_RETRY_MAX_MS);
+      retryTimer = window.setTimeout(() => setGeneration((g) => g + 1), delay);
     };
 
     source.onerror = () => {
       if (source.readyState !== EventSource.CLOSED) return; // the browser is retrying by itself
 
-      // 401 (session over) or 429 (too many streams): the browser has given up. Check the session.
+      // The browser has given up: the session ended (401), there are too many streams (429),
+      // or the server is asleep/restarting (502/503 or an HTML page). Check the session.
       authApi
         .me()
-        .then(() => {
-          // Still logged in (e.g. the server closed the stream after a password change):
-          // reopen it, after a pause so a 429 can't turn into a tight loop.
-          retryTimer = window.setTimeout(() => setGeneration((g) => g + 1), 5000);
-        })
+        .then(scheduleReopen) // still logged in: reopen after a pause, backing off
         .catch((error) => {
           if (error instanceof ApiError && [401, 403].includes(error.status)) {
             storage.logout();
@@ -133,7 +143,10 @@ export const NotificationsManager = () => {
             if (isProtectedPath(window.location.pathname)) {
               navigate("/signin", { replace: true, state: { reason: "session-expired" } });
             }
+            return;
           }
+          // Network error or the server still waking up: we don't know yet, so try again later.
+          scheduleReopen();
         });
     };
 

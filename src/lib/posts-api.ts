@@ -123,7 +123,12 @@ const extractImageUrl = (...candidates: ImageCandidate[]): string => {
     url.startsWith("http://") || url.startsWith("https://") || url.startsWith("//");
   const isDefaultAvatar = (url: string) => {
     const normalized = url.trim().toLowerCase();
-    return normalized === "default-avatar.png" || normalized.endsWith("/default-avatar.png");
+    return (
+      normalized === "default-avatar.png" ||
+      normalized.endsWith("/default-avatar.png") ||
+      // The backend's old default cover; that service is gone, so treat it as "no image".
+      normalized.includes("via.placeholder.com")
+    );
   };
   const normalize = (url: string) => {
     const trimmed = url.trim();
@@ -1209,7 +1214,9 @@ export const usePostBySlug = (slug?: string) => {
     },
     enabled: Boolean(slug),
     staleTime: 5 * 60_000,
-    retry: false,
+    refetchOnWindowFocus: false,
+    // 404 resolves to null above, so this only retries a failed request (e.g. the server waking up).
+    retry: 1,
   });
 };
 

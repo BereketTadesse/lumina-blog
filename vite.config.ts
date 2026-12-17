@@ -11,6 +11,13 @@ export default defineConfig(({ mode }) => ({
     hmr: {
       overlay: false,
     },
+    // Same relative URLs as production, where vercel.json forwards these to Render.
+    proxy: {
+      "/api": "http://localhost:5000",
+      "/sitemap.xml": "http://localhost:5000",
+      "/rss.xml": "http://localhost:5000",
+      "/rss/": "http://localhost:5000",
+    },
   },
   plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
   resolve: {
